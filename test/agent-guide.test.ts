@@ -419,19 +419,33 @@ return (async () => {
         expect(solverStatusLine).toContain(`"${status}"`);
       }
 
-      // Every `m.<member>` referenced in the positive guide sections must exist on a Model instance
+      // Every `m.<member>`, `master.<member>`, and `sub.<member>` referenced in the positive guide sections must exist on a Model instance
       const [positiveGuide, negativeGuide] = content.split(/^## 4\./m);
       expect("getValues" in sampleModel).toBe(false);
       expect(positiveGuide).not.toContain("getValues");
       expect(negativeGuide).toContain("m.getValues(");
-      const memberRegex = /\bm\.([a-zA-Z_]\w*)/g;
+      const memberRegex = /\b(?:m|master|sub)\.([a-zA-Z_]\w*)/g;
       let memberMatch: RegExpExecArray | null;
       while ((memberMatch = memberRegex.exec(positiveGuide)) !== null) {
         const member = memberMatch[1];
         expect(
           member in sampleModel,
-          `Expected 'm.${member}' referenced in positive guide sections of ${relPath} to exist on Model`
+          `Expected '${memberMatch[0]}' referenced in positive guide sections of ${relPath} to exist on Model`
         ).toBe(true);
+      }
+
+      // Verify WaSHI-specific decomposition API contracts are documented in positiveGuide
+      for (const token of [
+        "master.solveColumnGeneration(",
+        "master.solveBenders(",
+        "sub.link(",
+        "m.relax()",
+        "m.column(",
+        "subproblemObjective",
+        "finalizeAsMIP",
+        "https://github.com/ohtaman/washi/blob/main/docs/guide/decomposition.md",
+      ]) {
+        expect(positiveGuide).toContain(token);
       }
     }
   });
@@ -469,6 +483,10 @@ describe("llms.txt, llms-full.txt, and raw Markdown endpoints", () => {
 
   it("verifies every relative doc path in llms.txt and llms-full.txt resolves directly from the containing root directory", () => {
     const { llmsTxt, llmsFullTxt, allDocFiles } = buildLlmsArtifacts(rootDir);
+
+    expect(llmsTxt).toContain("master.solveColumnGeneration(");
+    expect(llmsTxt).toContain("master.solveBenders(");
+    expect(llmsTxt).toContain("sub.link(");
 
     // Human-facing coding-agents.md must stay excluded from canonical LLM doc sections and llms.txt index
     expect(allDocFiles).not.toContain("getting-started/coding-agents.md");
@@ -754,6 +772,23 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(skillContent).not.toContain("pumpkin-wasm-inline");
     expect(skillContent).not.toContain("setHighsWasmBinary");
     expect(skillContent).not.toContain("setPumpkinWasmBinary");
+    expect(
+      fs.existsSync(path.resolve(process.cwd(), "docs/guide/decomposition.md"))
+    ).toBe(true);
+    for (const token of [
+      "master.solveColumnGeneration(",
+      "master.solveBenders(",
+      "sub.link(",
+      "m.relax()",
+      "m.column(",
+      "c.dual",
+      "subproblemObjective",
+      "finalizeAsMIP",
+      "https://github.com/ohtaman/washi/blob/main/docs/guide/decomposition.md",
+      "node_modules/@ohtaman/washi/docs/guide/decomposition.md",
+    ]) {
+      expect(skillContent).toContain(token);
+    }
 
     const pkg = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf-8")
@@ -997,19 +1032,19 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(pumpkinRes.unsatCore).toEqual(pumpkinRes.conflicts);
   });
 
-  it("ensures every m.<member> in positive SKILL.md sections exists on a Model instance", () => {
+  it("ensures every m.<member>, master.<member>, and sub.<member> in positive SKILL.md sections exists on a Model instance", () => {
     const [positiveSkill, guardrailsSkill] = skillContent.split("## 6. Guardrails");
     const sampleModel = new Washi.Model("SkillMemberCheck");
     expect("getValues" in sampleModel).toBe(false);
     expect(positiveSkill).not.toContain("getValues");
     expect(guardrailsSkill).toContain("m.getValues(");
-    const memberRegex = /\bm\.([a-zA-Z_]\w*)/g;
+    const memberRegex = /\b(?:m|master|sub)\.([a-zA-Z_]\w*)/g;
     let memberMatch: RegExpExecArray | null;
     while ((memberMatch = memberRegex.exec(positiveSkill)) !== null) {
       const member = memberMatch[1];
       expect(
         member in sampleModel,
-        `Expected 'm.${member}' referenced in positive SKILL.md sections to exist on Model`
+        `Expected '${memberMatch[0]}' referenced in positive SKILL.md sections to exist on Model`
       ).toBe(true);
     }
   });

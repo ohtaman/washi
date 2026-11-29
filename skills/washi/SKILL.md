@@ -1,6 +1,6 @@
 ---
 name: washi
-description: Formulate, inspect, solve, and verify mathematical optimization (LP, MILP/MIP, convex QP, CP/LCG) and SMT satisfiability or unsat-core models in TypeScript and JavaScript using @ohtaman/washi (HiGHS, Pumpkin, Z3, GLPK) for shift scheduling, timetabling, resource allocation, bin packing, routing, portfolio optimization, and rule conflict diagnosis.
+description: Formulate, inspect, solve, and verify mathematical optimization (LP, MILP/MIP, convex QP, CP/LCG, column generation, Benders decomposition) and SMT satisfiability or unsat-core models in TypeScript and JavaScript using @ohtaman/washi (HiGHS, Pumpkin, Z3, GLPK) for shift scheduling, timetabling, resource allocation, bin packing, routing, portfolio optimization, and rule conflict diagnosis.
 ---
 
 # WaSHI Modeling & Verification Skill
@@ -20,6 +20,7 @@ Select the solver engine and execution method that match the problem class:
 | **SMT Propositional Logic** (`BoolVar`, `and`, `or`, `not`, `implies`, `xor`) | **HiGHS** (auto 0-1 MIP), **Pumpkin** (bounded int), or **Z3** (native SMT incl. `Continuous`) | Bundled for HiGHS & Pumpkin; `npm install z3-solver` + `import "@ohtaman/washi/solvers/z3"` for Z3 | `await m.solve()` or `await m.check()` |
 | **Infeasibility / Conflict Diagnosis** (`conflicts` / `unsatCore`) | **HiGHS** (relaxation `conflicts`), **Pumpkin** (bounded int/bool `unsatCore`), or **Z3** (`unsatCore`) | Bundled for HiGHS & Pumpkin; `import "@ohtaman/washi/solvers/z3"` for Z3 | `await m.check()` |
 | **LP / MIP with GLPK** (GPL-3.0; no QP, `initialValue`, or `useWorker: true`) | **GLPK** plugin | `npm install glpk.js` + `import "@ohtaman/washi/solvers/glpk"` | `await m.solve({ solver: "glpk" })` |
+| **Decomposition** (`solveColumnGeneration`, `solveBenders`, `m.relax()`) | **HiGHS** (default) or **GLPK** (required for LP duals / `relax: true` in `solveColumnGeneration`, `m.relax()`, and auto-cut `sub.link()`; `Pumpkin` and `Z3` lack LP duals) | Bundled for HiGHS; `import "@ohtaman/washi/solvers/glpk"` for GLPK | `await master.solveColumnGeneration(...)` / `await master.solveBenders(...)` |
 
 - **Browser runtime notes**:
   - **HiGHS** and **Pumpkin** load bundled `.wasm` and Worker assets relative to the bundle (no external CDN fallback; `useWorker: false` by default on opaque origins such as `file://`).
@@ -51,6 +52,21 @@ Select the solver engine and execution method that match the problem class:
    - Named constraints: Register every constraint with a descriptive name via `const limit = m.constraint(c, "resource_limit")` (returns the registered `Constraint` / `BoolExpr`, or an array for batch inputs). Names are essential for LP inspection and conflict diagnosis (`conflicts` / `unsatCore`).
    - Indicator constraints: Register conditional constraints via `m.indicator(binVar, c, { activeValue: 1, name: "cap_when_open" })`. When `options.M` is omitted, HiGHS/GLPK and `toLpString()` derive a tight Big-M from finite bounds, while Pumpkin lowers natively via `implied_by` and Z3 via `ctx.Implies`.
 
+### Decomposition API Contracts (Column Generation & Benders)
+
+For full examples, see [`docs/guide/decomposition.md`](https://github.com/ohtaman/washi/blob/main/docs/guide/decomposition.md) (`node_modules/@ohtaman/washi/docs/guide/decomposition.md`). `solveColumnGeneration()`, `m.relax()`, and `solveBenders()` auto-cut `sub.link(...)` mode require an LP-dual solver (**HiGHS** or **GLPK**; `Pumpkin` and `Z3` lack LP duals); manual `BendersCut` mode only calls `master.solve()`. Both helpers are also exported standalone.
+
+- **Column Generation**: `await master.solveColumnGeneration({ pricing, finalizeAsMIP?, reducedCostTolerance?, maxIterations?, solver?, solverOptions?, onIteration? })`
+  - `pricing` receives `{ duals, getDual, iteration, master, masterSolution, reducedCostTolerance }` and returns `ColumnProposal | ColumnProposal[] | null` (`{ cost, coefficients, type?, lb?, ub?, name?, reducedCost?, meta? }`).
+  - Reduced cost (`cost - sum(pi_i * a_i)`) is checked automatically when `proposal.reducedCost` is omitted; `proposal.type` defaults to `"Continuous"`, so pass `type: "Integer"` or `"Binary"` for integer columns.
+  - Initial RMP LP relaxation must be feasible and bounded (no Phase-I artificials); `finalizeAsMIP: true` (default) runs a root-node Price-and-Branch heuristic rather than exact Branch-and-Price.
+- **Benders Decomposition**: `await master.solveBenders({ subproblem, theta?, gapTolerance?, maxIterations?, solver?, solverOptions?, onIteration? })`
+  - `subproblem` receives `{ iteration, masterValues, getMasterValue, masterObjective, lowerBound, upperBound, master }` and returns a continuous LP `Model` with `sub.link(constraint)` or manual `BendersCut | BendersCut[] | null` (`{ kind: "optimality" | "feasibility", constraint, name?, subproblemObjective? }`).
+  - Auto-cut `sub.link(...)` mode generates optimality cuts only and throws if the LP subproblem is infeasible; add master feasibility guards or return manual `kind: "feasibility"` cuts.
+  - Auto-`theta` assumes a `Minimize` master with `lb: 0` (injecting `__benders_theta` unless `theta` exists); for `Maximize` or negative subproblem costs, declare `theta` on `master`, add it to `master.objective(...)`, and pass `{ theta }`.
+  - Manual `BendersCut.subproblemObjective` expects **Stage-1 direct cost (excluding `theta`) + Stage-2 cost**, not Stage-2 subproblem cost alone.
+- **Low-level primitives**: `await m.relax()` (LP relaxation for duals), `c.dual` (or `m.solution?.duals[name]`), `m.column({ cost, coefficients, type?, lb?, ub?, name? })`, and `c.addTerm(v, coeff)` / `c.setTerm(v, coeff)`.
+
 ---
 
 ## 3. Model Inspection (`toLpString`)
@@ -71,7 +87,7 @@ Never report a model solution as final without executing the verification step:
    - Verify `status === "Optimal"` (or `status === "Feasible"` / `m.hasPrimalSolution === true` when solver limits apply).
    - Call `const report = m.verify()` and assert `report.valid === true`.
    - If `report.valid === false`, inspect `report.violations`, `report.missingVariables`, `report.uncheckedConstraints`, and `report.maxViolation`.
-   - Note: `m.verify()` independently checks variable finiteness, variable bounds (`lb`/`ub`), integrality (`Integer`, `Binary`, `BoolVar`), linear constraint residuals, and logical constraints. It does **not** recompute `m.objectiveValue` or verify natural-language problem coverage.
+   - Note: `m.verify()` independently checks variable finiteness, variable bounds (`lb`/`ub`), integrality (`Integer`, `Binary`, `BoolVar`), linear constraint residuals, and logical constraints. It does **not** recompute `m.objectiveValue` or verify natural-language problem coverage. On decomposed models, `master.verify()` checks only the master model's constraints, bounds, and integrality; verify end-to-end invariants outside the master (e.g., TSP single-tour connectivity or full subproblem demand satisfaction) with explicit domain assertions.
 2. **When a model is infeasible (`"Infeasible"` or `"Unsat"`)**:
    - Run `const res = await m.check()` for built-in HiGHS diagnosis (single-solve elastic slack relaxation), `await m.check({ solver: "pumpkin" })` for bounded integer/boolean `unsatCore`, or `await m.check({ solver: "z3" })` for exact SMT `unsatCore` including `Continuous`/fractional constraints.
    - When `res.status === "Unsat"`, inspect `res.conflicts` (also stored on `m.conflicts`). On Z3 and Pumpkin, both `res.unsatCore` and `res.conflicts` report a contradictory subset of constraints.
