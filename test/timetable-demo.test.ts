@@ -2443,6 +2443,169 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     for (const lang of ["en", "ja", "zh"] as const) {
       expect(formatDiffReasonI18n(c05RuleCh?.reason, mockState, lang).length).toBeGreaterThan(5);
     }
+
+    // 5. Same-day override predicate parity: when C12 has an active self course_consecutive or course_same_day rule,
+    // forbidSameCourseSameDay is inactive in the MILP model and must NOT produce a self-referencing same-day reason.
+    for (const overrideKind of ["course_consecutive", "course_same_day"] as const) {
+      const overrideState = {
+        ...mockState,
+        customRules: [
+          ...mockState.customRules,
+          {
+            id: `override_${overrideKind}_c12`,
+            kind: overrideKind,
+            enabled: true,
+            isHard: true,
+            courseId: "C12",
+            description: `Allow same-day on C12 (${overrideKind})`,
+          },
+        ],
+      };
+      const prevOverride = {
+        sessions: [
+          { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+          { courseId: "C12", sessionIndex: 1, day: "Mon" as const, period: 4 as const, roomId: "R301" },
+        ],
+        byCourse: {
+          C12: [
+            { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+            { courseId: "C12", sessionIndex: 1, day: "Mon" as const, period: 4 as const, roomId: "R301" },
+          ],
+        },
+        bySlot: {},
+        bySlotAndRoom: {},
+      };
+      const nextOverride = {
+        sessions: [
+          { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+          { courseId: "C12", sessionIndex: 1, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+        ],
+        byCourse: {
+          C12: [
+            { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+            { courseId: "C12", sessionIndex: 1, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+          ],
+        },
+        bySlot: {},
+        bySlotAndRoom: {},
+      };
+      const diffOverride = computeTimetableDiff(overrideState, prevOverride, nextOverride)!;
+      const c12OverrideCh = diffOverride.changes.find((c) => c.courseId === "C12");
+      expect(c12OverrideCh?.reason?.kind).toBe("rebalance");
+    }
+
+    // 6. Counterfactual check for distinct-course course_consecutive & course_same_day:
+    // If another retained pair already satisfies the rule without the moved session, do NOT falsely attribute the rule.
+    const prevNonForcedConsec = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Wed" as const, period: 4 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Wed" as const, period: 4 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextNonForcedConsec = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Tue" as const, period: 1 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Tue" as const, period: 1 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffNonForcedConsec = computeTimetableDiff(mockState, prevNonForcedConsec, nextNonForcedConsec)!;
+    const c16NonForced = diffNonForcedConsec.changes.find((c) => c.courseId === "C16");
+    expect(c16NonForced?.reason?.kind).toBe("rebalance");
+
+    // Same non-forced check for distinct-course course_same_day
+    const sameDayRuleState = {
+      ...mockState,
+      customRules: [
+        ...mockState.customRules.filter((r) => r.kind !== "course_consecutive"),
+        {
+          id: "same_day_c16_c19",
+          kind: "course_same_day" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C16",
+          secondCourseId: "C19",
+          description: "Same day C16 & C19",
+        },
+      ],
+    };
+    const diffNonForcedSameDay = computeTimetableDiff(
+      sameDayRuleState,
+      prevNonForcedConsec,
+      nextNonForcedConsec
+    )!;
+    expect(diffNonForcedSameDay.changes.find((c) => c.courseId === "C16")?.reason?.kind).toBe("rebalance");
+
+    // When no retained pair exists and restoring C19 breaks course_consecutive / course_same_day, blame rule accurately
+    const prevForcedRelation = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextForcedRelation = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffForcedConsec = computeTimetableDiff(mockState, prevForcedRelation, nextForcedRelation)!;
+    expect(diffForcedConsec.changes.find((c) => c.courseId === "C19")?.reason).toEqual({
+      kind: "course_rule",
+      relatedRuleId: "rule_default_3",
+      relatedCourseId: "C16",
+      day: "Thu",
+    });
+    const diffForcedSameDay = computeTimetableDiff(
+      sameDayRuleState,
+      prevForcedRelation,
+      nextForcedRelation
+    )!;
+    expect(diffForcedSameDay.changes.find((c) => c.courseId === "C19")?.reason).toEqual({
+      kind: "course_rule",
+      relatedRuleId: "same_day_c16_c19",
+      relatedCourseId: "C16",
+      day: "Thu",
+    });
   });
 
   it("triggers multi-step domino cascades on contested moves with causal ordering and specific conflict reasons", async () => {

@@ -21,6 +21,7 @@ import {
   type CohortWeeklySummary,
   type ConstraintMeta,
   type CourseProfile,
+  type CustomTimetableRule,
   type MovedSessionHint,
   type ProfessorProfile,
   type ProfessorWeeklySummary,
@@ -131,6 +132,19 @@ export function isRoomCompatibleWithCourse(
     }
   }
   return { compatible: true };
+}
+
+function hasSameDayCourseOverride(
+  courseId: string,
+  customRules: ReadonlyArray<CustomTimetableRule>
+): boolean {
+  return customRules.some(
+    (r) =>
+      r.enabled &&
+      (r.kind === "course_same_day" || r.kind === "course_consecutive") &&
+      r.courseId === courseId &&
+      (!r.secondCourseId || r.secondCourseId === courseId)
+  );
 }
 
 /**
@@ -420,14 +434,7 @@ export function buildTimetableWashiModel(
   if (config.forbidSameCourseSameDay) {
     for (const c of courses) {
       if (c.sessionsPerWeek <= 1) continue;
-      const hasSameDayOverride = customRules.some(
-        (r) =>
-          r.enabled &&
-          (r.kind === "course_same_day" || r.kind === "course_consecutive") &&
-          r.courseId === c.id &&
-          (!r.secondCourseId || r.secondCourseId === c.id)
-      );
-      if (hasSameDayOverride) continue;
+      if (hasSameDayCourseOverride(c.id, customRules)) continue;
 
       for (const d of DAYS_OF_WEEK) {
         const dayVars = PERIODS.flatMap((p) => slotVarsByCourse(c.id, d, p));
@@ -1344,6 +1351,62 @@ function pickArrivingCourseId(
   return (arrived ?? filtered[0] ?? candidates[0])?.courseId;
 }
 
+function buildRestoredSessionsForDiff(
+  sessions: ReadonlyArray<AssignedSession>,
+  diff: TimetableCellDiff
+): AssignedSession[] {
+  let replaced = false;
+  return sessions.map((s) => {
+    if (
+      !replaced &&
+      s.courseId === diff.courseId &&
+      s.day === diff.nextDay &&
+      s.period === diff.nextPeriod
+    ) {
+      replaced = true;
+      return {
+        ...s,
+        day: diff.prevDay,
+        period: diff.prevPeriod,
+        roomId: diff.prevRoomId,
+      };
+    }
+    return s;
+  });
+}
+
+function isCourseConsecutiveSatisfied(
+  sessions: ReadonlyArray<AssignedSession>,
+  c1Id: string,
+  c2Id: string
+): boolean {
+  const c1Sessions = sessions.filter((s) => s.courseId === c1Id);
+  if (c1Id === c2Id) {
+    return c1Sessions.some((a, i) =>
+      c1Sessions.some(
+        (b, j) => i !== j && a.day === b.day && Math.abs(a.period - b.period) === 1
+      )
+    );
+  }
+  const c2Sessions = sessions.filter((s) => s.courseId === c2Id);
+  return c1Sessions.some((a) =>
+    c2Sessions.some((b) => a.day === b.day && Math.abs(a.period - b.period) === 1)
+  );
+}
+
+function isCourseSameDaySatisfied(
+  sessions: ReadonlyArray<AssignedSession>,
+  c1Id: string,
+  c2Id: string
+): boolean {
+  const c1Sessions = sessions.filter((s) => s.courseId === c1Id);
+  if (c1Id === c2Id) {
+    return DAYS_OF_WEEK.some((d) => c1Sessions.filter((s) => s.day === d).length >= 2);
+  }
+  const c2Sessions = sessions.filter((s) => s.courseId === c2Id);
+  return c1Sessions.some((a) => c2Sessions.some((b) => a.day === b.day));
+}
+
 function diagnoseChangeReason(
   ch: TimetableCellDiff,
   state: TimetableState,
@@ -1509,6 +1572,34 @@ function diagnoseChangeReason(
 
   // Check 3G: Explicit course relation rules, forbid/closure rules, and forbidSameCourseSameDay
   const prevDayIdx = DAYS_OF_WEEK.indexOf(ch.prevDay);
+  let restoredSessionsCache: AssignedSession[] | null = null;
+  const getRestoredSessions = (): AssignedSession[] => {
+    if (!restoredSessionsCache) {
+      restoredSessionsCache = buildRestoredSessionsForDiff(next.sessions, ch);
+    }
+    return restoredSessionsCache;
+  };
+  const checkCounterfactualRelation = (
+    rule: CustomTimetableRule,
+    isSatisfied: (sessions: ReadonlyArray<AssignedSession>, c1Id: string, c2Id: string) => boolean
+  ): TimetableDiffReason | null => {
+    if (!rule.courseId) return null;
+    const c1 = rule.courseId;
+    const c2 = rule.secondCourseId ?? rule.courseId;
+    if (ch.courseId !== c1 && ch.courseId !== c2) return null;
+    if (
+      isSatisfied(next.sessions, c1, c2) &&
+      !isSatisfied(getRestoredSessions(), c1, c2)
+    ) {
+      return {
+        kind: "course_rule",
+        relatedRuleId: rule.id,
+        relatedCourseId: ch.courseId === c1 ? c2 : c1,
+        day: ch.nextDay,
+      };
+    }
+    return null;
+  };
   for (const rule of state.customRules) {
     if (!rule.enabled || rule.isHard === false) continue;
 
@@ -1550,64 +1641,11 @@ function diagnoseChangeReason(
         }
       }
     } else if (rule.kind === "course_consecutive" && rule.courseId) {
-      const c1 = rule.courseId;
-      const c2 = rule.secondCourseId ?? rule.courseId;
-      if (c1 === c2 && ch.courseId === c1) {
-        const other = next.sessions.find(
-          (s) =>
-            s.courseId === c1 &&
-            !(s.day === ch.nextDay && s.period === ch.nextPeriod)
-        );
-        if (
-          other &&
-          other.day === ch.nextDay &&
-          Math.abs(other.period - ch.nextPeriod) === 1 &&
-          !(other.day === ch.prevDay && Math.abs(other.period - ch.prevPeriod) === 1)
-        ) {
-          return {
-            kind: "course_rule",
-            relatedRuleId: rule.id,
-            relatedCourseId: c1,
-            day: ch.nextDay,
-          };
-        }
-      } else if (c1 !== c2 && (ch.courseId === c1 || ch.courseId === c2)) {
-        const otherId = ch.courseId === c1 ? c2 : c1;
-        const pairedAtNext = next.sessions.some(
-          (s) =>
-            s.courseId === otherId &&
-            s.day === ch.nextDay &&
-            Math.abs(s.period - ch.nextPeriod) === 1
-        );
-        if (pairedAtNext) {
-          return {
-            kind: "course_rule",
-            relatedRuleId: rule.id,
-            relatedCourseId: otherId,
-            day: ch.nextDay,
-          };
-        }
-      }
+      const consecReason = checkCounterfactualRelation(rule, isCourseConsecutiveSatisfied);
+      if (consecReason) return consecReason;
     } else if (rule.kind === "course_same_day" && rule.courseId && ch.nextDay !== ch.prevDay) {
-      const c1 = rule.courseId;
-      const c2 = rule.secondCourseId ?? rule.courseId;
-      if (ch.courseId === c1 || ch.courseId === c2) {
-        const otherId = ch.courseId === c1 ? c2 : c1;
-        const pairedOnNextDay = next.sessions.some(
-          (s) =>
-            s.courseId === otherId &&
-            s.day === ch.nextDay &&
-            !(otherId === ch.courseId && s.period === ch.nextPeriod)
-        );
-        if (pairedOnNextDay) {
-          return {
-            kind: "course_rule",
-            relatedRuleId: rule.id,
-            relatedCourseId: otherId,
-            day: ch.nextDay,
-          };
-        }
-      }
+      const sameDayReason = checkCounterfactualRelation(rule, isCourseSameDaySatisfied);
+      if (sameDayReason) return sameDayReason;
     } else if (rule.kind === "forbid_slot") {
       const matchesTarget =
         rule.courseId === ch.courseId || rule.professorId === course.professorId;
@@ -1640,7 +1678,8 @@ function diagnoseChangeReason(
   if (
     state.config.forbidSameCourseSameDay &&
     course.sessionsPerWeek > 1 &&
-    ch.nextDay !== ch.prevDay
+    ch.nextDay !== ch.prevDay &&
+    !hasSameDayCourseOverride(ch.courseId, state.customRules)
   ) {
     const otherSessionSamePrevDay = next.sessions.some(
       (s) => s.courseId === ch.courseId && s.day === ch.prevDay
