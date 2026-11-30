@@ -1,12 +1,15 @@
-import { getHighs, solveLpWithHighs, type HighsIncumbentSnapshot } from "./loader.js";
+import { getHighs, setHighsWasmBinary, solveLpWithHighs, type HighsIncumbentSnapshot } from "./loader.js";
 import type { SolveProgressEvent } from "../../types.js";
 
 // Web Worker entry point for non-blocking solver execution
 self.onmessage = async (e: MessageEvent) => {
-  const { type, id, lpString, options, reportProgress } = e.data;
+  const { type, id, lpString, options, reportProgress, wasmBinary } = e.data;
 
   if (type === "WARMUP") {
     try {
+      if (wasmBinary !== undefined) {
+        setHighsWasmBinary(wasmBinary);
+      }
       await getHighs(options);
       self.postMessage({
         type: "WARMUP_SUCCESS",
@@ -24,6 +27,9 @@ self.onmessage = async (e: MessageEvent) => {
 
   if (type === "SOLVE") {
     try {
+      if (wasmBinary !== undefined) {
+        setHighsWasmBinary(wasmBinary);
+      }
       const { result, runTime } = await solveLpWithHighs(lpString, {
         ...options,
         ...(reportProgress

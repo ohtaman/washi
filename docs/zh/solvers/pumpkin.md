@@ -163,6 +163,8 @@ const syncModel = new Model({ solver: new PumpkinSolver({ useWorker: false }) })
 
 如果 `pumpkin.wasm` 加载失败或返回 HTML 回退页面，WaSHI 会直接抛出包含请求地址的错误，不会静默回退到外部 CDN。
 
+在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，可导入 `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`（`solvers/pumpkin-wasm-inline.js`），并将解码后的 `Uint8Array`、`ArrayBuffer` 或编译好的 `WebAssembly.Module` 传给 `setPumpkinWasmBinary(bytes)`，从而在主线程和 Web Worker 模式下均无需 `fetch()` 即可运行。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
+
 ---
 
 ## 参考链接

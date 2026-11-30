@@ -81,9 +81,13 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect((WashiRoot as any).solveLpWithHighs).toBeUndefined();
     expect((WashiRoot as any).setHighsWasmUrl).toBeUndefined();
     expect((WashiRoot as any).getHighsWasmUrl).toBeUndefined();
+    expect((WashiRoot as any).setHighsWasmBinary).toBeUndefined();
+    expect((WashiRoot as any).getHighsWasmBinary).toBeUndefined();
     expect((WashiRoot as any).PumpkinSolver).toBeUndefined();
     expect((WashiRoot as any).setPumpkinWasmUrl).toBeUndefined();
     expect((WashiRoot as any).getPumpkinWasmUrl).toBeUndefined();
+    expect((WashiRoot as any).setPumpkinWasmBinary).toBeUndefined();
+    expect((WashiRoot as any).getPumpkinWasmBinary).toBeUndefined();
 
     // Retired root aliases and internal WASM probe helpers must not be exported from root
     expect((WashiRoot as any).c).toBeUndefined();
@@ -103,6 +107,8 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect(highsModule.registerHighsSolver).toBeDefined();
     expect(highsModule.setHighsWasmUrl).toBeDefined();
     expect(highsModule.getHighsWasmUrl).toBeDefined();
+    expect(highsModule.setHighsWasmBinary).toBeDefined();
+    expect(highsModule.getHighsWasmBinary).toBeDefined();
     expect(highsModule.getHighs).toBeDefined();
     expect(highsModule.solveLpWithHighs).toBeDefined();
 
@@ -111,6 +117,8 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect(pumpkinModule.registerPumpkinSolver).toBeDefined();
     expect(pumpkinModule.setPumpkinWasmUrl).toBeDefined();
     expect(pumpkinModule.getPumpkinWasmUrl).toBeDefined();
+    expect(pumpkinModule.setPumpkinWasmBinary).toBeDefined();
+    expect(pumpkinModule.getPumpkinWasmBinary).toBeDefined();
 
     const glpkModule = await import("../src/modeler/solvers/glpk.js");
     expect(glpkModule.GLPKSolver).toBeDefined();

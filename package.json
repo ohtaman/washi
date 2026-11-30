@@ -47,10 +47,20 @@
       "import": "./dist/browser/solvers/highs.js",
       "default": "./dist/browser/solvers/highs.js"
     },
+    "./browser/solvers/highs-wasm-inline": {
+      "types": "./dist/types/modeler/solvers/wasm-inline.d.ts",
+      "import": "./dist/browser/solvers/highs-wasm-inline.js",
+      "default": "./dist/browser/solvers/highs-wasm-inline.js"
+    },
     "./browser/solvers/pumpkin": {
       "types": "./dist/types/modeler/solvers/pumpkin/index.d.ts",
       "import": "./dist/browser/solvers/pumpkin.js",
       "default": "./dist/browser/solvers/pumpkin.js"
+    },
+    "./browser/solvers/pumpkin-wasm-inline": {
+      "types": "./dist/types/modeler/solvers/wasm-inline.d.ts",
+      "import": "./dist/browser/solvers/pumpkin-wasm-inline.js",
+      "default": "./dist/browser/solvers/pumpkin-wasm-inline.js"
     },
     "./browser/solvers/z3": {
       "types": "./dist/types/modeler/solvers/z3/index.d.ts",
