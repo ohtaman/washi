@@ -233,6 +233,10 @@ export type TimetableDiffReasonKind =
   | "prof_conflict"
   | "room_conflict"
   | "cohort_conflict"
+  | "prof_daily_cap"
+  | "prof_consec_cap"
+  | "cohort_daily_cap"
+  | "course_rule"
   | "room_only"
   | "rebalance";
 
@@ -242,6 +246,8 @@ export interface TimetableDiffReason {
   relatedProfessorId?: string;
   relatedRoomId?: string;
   relatedCohortId?: string;
+  relatedRuleId?: string;
+  day?: TimetableDay;
 }
 
 export interface TimetableCellDiff {
@@ -255,6 +261,7 @@ export interface TimetableCellDiff {
   nextPeriod: TimetablePeriod;
   nextRoomId: string;
   reason?: TimetableDiffReason;
+  cascadeDepth?: number;
 }
 
 export interface TimetableDiffSummary {

@@ -23,8 +23,8 @@ export function createDefaultTimetableConfig(
     forbidSameCourseSameDay: true,
     enforceMaxConsecutivePeriods: true,
     maxProfessorConsecutivePeriods: 2,
-    maxProfessorSessionsPerDay: 3,
-    maxCohortCompulsoryPerDay: 4,
+    maxProfessorSessionsPerDay: 2,
+    maxCohortCompulsoryPerDay: 3,
     preserveCurrentTimetable: true,
 
     weightAvoidPeriod1: 1,
@@ -124,6 +124,7 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       unavailableDays: [],
       unavailableSlots: [
         { day: "Wed", period: 5, reason: "Faculty Meeting" },
+        { day: "Mon", period: 1, reason: "Department Chair Prep" },
       ],
       avoidPeriod1: true,
       avoidPeriod5: false,
@@ -136,7 +137,7 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       title: "Professor",
       specialty: "Machine Learning & Natural Language Processing",
       employment: "full_time",
-      unavailableDays: [],
+      unavailableDays: ["Fri"],
       unavailableSlots: [
         { day: "Wed", period: 5, reason: "Faculty Meeting" },
         { day: "Mon", period: 1, reason: "Joint Research Sync" },
@@ -155,6 +156,7 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       unavailableDays: [],
       unavailableSlots: [
         { day: "Wed", period: 5, reason: "Faculty Meeting" },
+        { day: "Tue", period: 5, reason: "Algorithm Study Group" },
       ],
       avoidPeriod1: false,
       avoidPeriod5: true,
@@ -167,13 +169,14 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       title: "Associate Professor",
       employment: "full_time",
       specialty: "Software Engineering & Programming Languages",
-      unavailableDays: [],
+      unavailableDays: ["Wed"],
       unavailableSlots: [
         { day: "Fri", period: 5, reason: "Childcare Pickup" },
+        { day: "Tue", period: 5, reason: "Childcare Pickup" },
       ],
       avoidPeriod1: false,
       avoidPeriod5: true,
-      maxSessionsPerDay: 3,
+      maxSessionsPerDay: 2,
     },
     {
       id: "P05",
@@ -182,13 +185,14 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       title: "Associate Professor",
       employment: "full_time",
       specialty: "Databases & Distributed Systems",
-      unavailableDays: [],
+      unavailableDays: ["Mon"],
       unavailableSlots: [
         { day: "Tue", period: 1, reason: "IT Infrastructure Committee" },
+        { day: "Wed", period: 5, reason: "Faculty Meeting" },
       ],
       avoidPeriod1: false,
       avoidPeriod5: false,
-      maxSessionsPerDay: 3,
+      maxSessionsPerDay: 2,
     },
     {
       id: "P06",
@@ -198,7 +202,10 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       employment: "full_time",
       specialty: "Statistical Data Science & Data Mining",
       unavailableDays: [],
-      unavailableSlots: [],
+      unavailableSlots: [
+        { day: "Wed", period: 5, reason: "Faculty Meeting" },
+        { day: "Tue", period: 1, reason: "Statistics Colloquium" },
+      ],
       avoidPeriod1: true,
       avoidPeriod5: false,
       maxSessionsPerDay: 2,
@@ -211,10 +218,12 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       employment: "full_time",
       specialty: "Computer Systems & Foundations of CS",
       unavailableDays: [],
-      unavailableSlots: [],
+      unavailableSlots: [
+        { day: "Wed", period: 5, reason: "Faculty Meeting" },
+      ],
       avoidPeriod1: false,
       avoidPeriod5: false,
-      maxSessionsPerDay: 3,
+      maxSessionsPerDay: 2,
     },
     {
       id: "P08",
@@ -226,6 +235,7 @@ export function createDefaultProfessors(): ProfessorProfile[] {
       unavailableDays: [],
       unavailableSlots: [
         { day: "Thu", period: 1, reason: "Medical Appointment" },
+        { day: "Wed", period: 5, reason: "Faculty Meeting" },
       ],
       avoidPeriod1: true,
       avoidPeriod5: false,
@@ -298,11 +308,11 @@ export function createDefaultCourses(): CourseProfile[] {
       id: "C03",
       title: "Calculus I",
       shortTitle: "Calculus I",
-      professorId: "P06", // Watanabe
+      professorId: "P06", // Watanabe (2 sessions/week)
       cohorts: ["Y1"],
       category: "compulsory",
       enrollment: 125,
-      sessionsPerWeek: 1,
+      sessionsPerWeek: 2,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C03", "Calculus I"],
     },
@@ -313,7 +323,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P03", // Takahashi
       cohorts: ["Y1"],
       category: "compulsory",
-      enrollment: 115,
+      enrollment: 125,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C04", "Discrete Mathematics", "Discrete Math"],
@@ -351,10 +361,35 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P10", // Kato (Adjunct: Wed/Fri only)
       cohorts: ["Y1"],
       category: "elective_core",
-      enrollment: 110,
+      enrollment: 115,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C07", "Information Ethics & Law", "Info Ethics"],
+    },
+    {
+      id: "C26",
+      title: "Computer Architecture Basics",
+      shortTitle: "Comp Arch",
+      professorId: "P07", // Yamamoto
+      cohorts: ["Y1"],
+      category: "compulsory",
+      enrollment: 130,
+      sessionsPerWeek: 1,
+      requiredEquipment: ["projector", "mic"],
+      aliases: ["C26", "Computer Architecture Basics", "Comp Arch"],
+    },
+    {
+      id: "C27",
+      title: "Applied Mathematics Lab",
+      shortTitle: "App Math Lab",
+      professorId: "P06", // Watanabe (PC Lab)
+      cohorts: ["Y1"],
+      category: "lab_exercise",
+      enrollment: 65,
+      sessionsPerWeek: 1,
+      requiredEquipment: ["projector", "pc_terminal"],
+      requiredRoomType: "pc_lab",
+      aliases: ["C27", "Applied Mathematics Lab", "App Math Lab"],
     },
 
     // ==================== Year 2 (Y2: 115 students) ====================
@@ -365,7 +400,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P03", // Takahashi (2 sessions/week)
       cohorts: ["Y2"],
       category: "compulsory",
-      enrollment: 115,
+      enrollment: 125,
       sessionsPerWeek: 2,
       requiredEquipment: ["projector", "mic", "recording"],
       aliases: ["C08", "Algorithms & Data Structures", "Algorithms"],
@@ -377,7 +412,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P06", // Watanabe
       cohorts: ["Y2"],
       category: "compulsory",
-      enrollment: 110,
+      enrollment: 125,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C09", "Probability & Statistics", "Prob & Stat"],
@@ -389,9 +424,9 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P07", // Yamamoto
       cohorts: ["Y2"],
       category: "compulsory",
-      enrollment: 80,
+      enrollment: 122,
       sessionsPerWeek: 1,
-      requiredEquipment: ["projector", "mic"],
+      requiredEquipment: ["projector", "mic", "recording"],
       aliases: ["C10", "Operating Systems", "OS"],
     },
     {
@@ -401,7 +436,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P05", // Ito
       cohorts: ["Y2"],
       category: "elective_core",
-      enrollment: 75,
+      enrollment: 85,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C11", "Database Systems", "Databases", "DB"],
@@ -426,7 +461,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P05", // Ito
       cohorts: ["Y2"],
       category: "elective_core",
-      enrollment: 70,
+      enrollment: 80,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C13", "Computer Networks", "Networks"],
@@ -435,13 +470,39 @@ export function createDefaultCourses(): CourseProfile[] {
       id: "C14",
       title: "Human-Computer Interaction",
       shortTitle: "HCI",
-      professorId: "P08", // Nakamura
-      cohorts: ["Y2"],
+      professorId: "P08", // Nakamura (Y2 & Y3 shared; 78 > 75 -> R201 only with moveable_desks)
+      cohorts: ["Y2", "Y3"],
       category: "elective",
-      enrollment: 65,
+      enrollment: 78,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "moveable_desks"],
       aliases: ["C14", "Human-Computer Interaction", "HCI"],
+    },
+    {
+      id: "C29",
+      title: "Data Engineering Lab",
+      shortTitle: "Data Eng Lab",
+      professorId: "P05", // Ito (PC Lab)
+      cohorts: ["Y2"],
+      category: "lab_exercise",
+      enrollment: 64,
+      sessionsPerWeek: 1,
+      requiredEquipment: ["projector", "pc_terminal"],
+      requiredRoomType: "pc_lab",
+      aliases: ["C29", "Data Engineering Lab", "Data Eng Lab"],
+    },
+    {
+      id: "C30",
+      title: "Systems Programming Lab",
+      shortTitle: "Sys Prog Lab",
+      professorId: "P04", // Tanaka (PC Lab)
+      cohorts: ["Y2"],
+      category: "lab_exercise",
+      enrollment: 58,
+      sessionsPerWeek: 1,
+      requiredEquipment: ["projector", "pc_terminal"],
+      requiredRoomType: "pc_lab",
+      aliases: ["C30", "Systems Programming Lab", "Sys Prog Lab"],
     },
 
     // ==================== Year 3 (Y3: 95 students) ====================
@@ -452,7 +513,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P01", // Sato (2 sessions/week)
       cohorts: ["Y3"],
       category: "compulsory",
-      enrollment: 80,
+      enrollment: 85,
       sessionsPerWeek: 2,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C15", "Mathematical Optimization", "Optimization"],
@@ -464,19 +525,19 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P02", // Suzuki (2 sessions/week)
       cohorts: ["Y3"],
       category: "compulsory",
-      enrollment: 82,
+      enrollment: 125,
       sessionsPerWeek: 2,
-      requiredEquipment: ["projector", "mic"],
+      requiredEquipment: ["projector", "mic", "recording"],
       aliases: ["C16", "Machine Learning", "ML"],
     },
     {
       id: "C17",
       title: "Natural Language Processing",
       shortTitle: "NLP",
-      professorId: "P02", // Suzuki
-      cohorts: ["Y3"],
+      professorId: "P02", // Suzuki (Y3 & Y4 shared)
+      cohorts: ["Y3", "Y4"],
       category: "elective_core",
-      enrollment: 70,
+      enrollment: 80,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C17", "Natural Language Processing", "NLP"],
@@ -488,7 +549,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P09", // Kobayashi (Adjunct: Tue/Thu only)
       cohorts: ["Y3"],
       category: "elective_core",
-      enrollment: 75,
+      enrollment: 80,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C18", "Information Security", "Security"],
@@ -500,7 +561,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P06", // Watanabe (PC Lab)
       cohorts: ["Y3"],
       category: "lab_exercise",
-      enrollment: 58,
+      enrollment: 65,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "pc_terminal"],
       requiredRoomType: "pc_lab",
@@ -513,7 +574,7 @@ export function createDefaultCourses(): CourseProfile[] {
       professorId: "P08", // Nakamura (PC Lab)
       cohorts: ["Y3"],
       category: "lab_exercise",
-      enrollment: 55,
+      enrollment: 60,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "pc_terminal"],
       requiredRoomType: "pc_lab",
@@ -524,9 +585,9 @@ export function createDefaultCourses(): CourseProfile[] {
       title: "Cloud Computing in Practice",
       shortTitle: "Cloud Practice",
       professorId: "P10", // Kato (Adjunct: Wed/Fri only)
-      cohorts: ["Y3"],
+      cohorts: ["Y3", "Y4"],
       category: "elective",
-      enrollment: 65,
+      enrollment: 72,
       sessionsPerWeek: 1,
       requiredEquipment: ["projector", "mic"],
       aliases: ["C21", "Cloud Computing in Practice", "Cloud Practice"],
@@ -542,6 +603,19 @@ export function createDefaultCourses(): CourseProfile[] {
       sessionsPerWeek: 1,
       requiredEquipment: ["projector"],
       aliases: ["C22", "Cryptography & Blockchain", "Crypto & BC"],
+    },
+    {
+      id: "C28",
+      title: "Deep Learning Lab",
+      shortTitle: "DL Lab",
+      professorId: "P02", // Suzuki (PC Lab, Y3 & Y4 shared)
+      cohorts: ["Y3", "Y4"],
+      category: "lab_exercise",
+      enrollment: 65,
+      sessionsPerWeek: 1,
+      requiredEquipment: ["projector", "pc_terminal"],
+      requiredRoomType: "pc_lab",
+      aliases: ["C28", "Deep Learning Lab", "DL Lab"],
     },
 
     // ==================== Year 4 / Graduate (Y4: 45 students) ====================
@@ -595,7 +669,7 @@ export function generateTimetableState(
   const professors = createDefaultProfessors();
   const courses = createDefaultCourses();
 
-  // Include one realistic default custom rule so the user can see how custom rules work out of the box
+  // Realistic curriculum & equipment rules that couple cohorts, labs, and instructors tightly
   const customRules: CustomTimetableRule[] = [
     {
       id: "rule_default_1",
@@ -605,6 +679,24 @@ export function generateTimetableState(
       courseId: "C05",
       secondCourseId: "C06",
       description: "Curriculum Order: Schedule Intro Programming Lab A (C05) on the same day or an earlier day than Lab B (C06)",
+    },
+    {
+      id: "rule_default_2",
+      kind: "course_precedence",
+      enabled: true,
+      isHard: true,
+      courseId: "C01",
+      secondCourseId: "C05",
+      description: "Curriculum Order: Schedule Intro to Computer Science (C01) on the same day or an earlier day than Intro Programming Lab A (C05)",
+    },
+    {
+      id: "rule_default_3",
+      kind: "course_consecutive",
+      enabled: true,
+      isHard: true,
+      courseId: "C16",
+      secondCourseId: "C19",
+      description: "Consecutive Lecture & Lab: Schedule Machine Learning (C16) and Practical Data Science Lab (C19) in adjacent periods on the same day",
     },
   ];
 

@@ -619,7 +619,7 @@ export function formatDiffReasonI18n(
   lang: TimetableLang
 ): string {
   if (!reason) return "";
-  const catalog = CATALOGS[lang].diffReasons;
+  const catalog = CATALOGS[lang].diffReasons as Record<string, string> | undefined;
   if (!catalog) return "";
 
   const courseMap = new Map(state.courses.map((c) => [c.id, c]));
@@ -627,9 +627,11 @@ export function formatDiffReasonI18n(
   const profMap = new Map(state.professors.map((p) => [p.id, p]));
 
   const otherCourse = reason.relatedCourseId ? courseMap.get(reason.relatedCourseId) : undefined;
+  const fallbackOtherCourse =
+    lang === "ja" ? "他科目" : lang === "zh" ? "其他课程" : "other classes";
   const otherCourseName = otherCourse
     ? getCourseI18n(otherCourse, lang).shortTitle
-    : (reason.relatedCourseId ?? "");
+    : (reason.relatedCourseId ?? fallbackOtherCourse);
 
   const prof = reason.relatedProfessorId ? profMap.get(reason.relatedProfessorId) : undefined;
   const profName = prof ? getProfessorI18n(prof, lang).name : (reason.relatedProfessorId ?? "");
@@ -637,8 +639,11 @@ export function formatDiffReasonI18n(
   const room = reason.relatedRoomId ? roomMap.get(reason.relatedRoomId) : undefined;
   const roomName = room ? getRoomI18n(room, lang).name : (reason.relatedRoomId ?? "");
 
-  const cohort = STUDENT_COHORTS.find((k) => k.id === reason.relatedCohortId);
-  const cohortLabel = cohort ? cohort.shortLabel : (reason.relatedCohortId ?? "");
+  const cohortLabel = reason.relatedCohortId
+    ? (COHORT_I18N[lang][reason.relatedCohortId]?.shortLabel ?? reason.relatedCohortId)
+    : "";
+
+  const dayLabel = reason.day ? (DAY_HEADER_I18N[lang][reason.day] ?? reason.day) : "";
 
   switch (reason.kind) {
     case "user_pin":
@@ -657,6 +662,32 @@ export function formatDiffReasonI18n(
       return catalog.cohortConflict
         .replace("{cohort}", cohortLabel)
         .replace("{otherCourse}", otherCourseName);
+    case "prof_daily_cap":
+      return (catalog.profDailyCap ?? catalog.rebalance)
+        .replace("{prof}", profName)
+        .replace("{day}", dayLabel)
+        .replace("{otherCourse}", otherCourseName);
+    case "prof_consec_cap":
+      return (catalog.profConsecCap ?? catalog.rebalance)
+        .replace("{prof}", profName)
+        .replace("{day}", dayLabel);
+    case "cohort_daily_cap":
+      return (catalog.cohortDailyCap ?? catalog.rebalance)
+        .replace("{cohort}", cohortLabel)
+        .replace("{day}", dayLabel);
+    case "course_rule": {
+      if (reason.relatedCourseId && otherCourse) {
+        return (catalog.courseRule ?? catalog.rebalance).replace(
+          "{otherCourse}",
+          otherCourseName
+        );
+      }
+      const ruleObj = reason.relatedRuleId
+        ? state.customRules.find((r) => r.id === reason.relatedRuleId)
+        : undefined;
+      const ruleDesc = ruleObj ? formatCustomRuleI18n(ruleObj, state, lang) : "";
+      return (catalog.courseRuleGeneric ?? catalog.rebalance).replace("{rule}", ruleDesc);
+    }
     case "rebalance":
     default:
       return catalog.rebalance;

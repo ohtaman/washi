@@ -7,6 +7,7 @@ import {
   type CustomRuleKind,
   type CustomTimetableRule,
   type MovedSessionHint,
+  type TimetableCellDiff,
   type TimetableDay,
   type TimetableEvaluationReport,
   type TimetablePeriod,
@@ -60,6 +61,7 @@ import {
   buildTimetableWashiModel,
   diagnoseTimetableWithHiGHS,
   generateTimetableWashiCodePreview,
+  isRoomCompatibleWithCourse,
   solveTimetableWithWashi,
 } from "./solver";
 import {
@@ -117,11 +119,249 @@ export interface TimetableDragPayload {
 
 let activeDragPayload: TimetableDragPayload | null = null;
 let isDraggingJustFinished = false;
+let revertFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearRevertFeedback(): void {
+  if (revertFeedbackTimer !== null && typeof clearTimeout === "function") {
+    clearTimeout(revertFeedbackTimer);
+    revertFeedbackTimer = null;
+  }
+  document
+    ?.querySelectorAll?.(
+      ".is-revert-flash, .is-revert-cohort, .is-drop-rejected, .is-card-reverted"
+    )
+    ?.forEach((el) => {
+      el.classList?.remove?.(
+        "is-revert-flash",
+        "is-revert-cohort",
+        "is-drop-rejected",
+        "is-card-reverted"
+      );
+    });
+}
+
+function flashRevertFeedback(
+  course: CourseProfile,
+  fromDay: TimetableDay,
+  fromPeriod: TimetablePeriod,
+  toDay: TimetableDay,
+  toPeriod: TimetablePeriod,
+  toRoomId?: string
+): void {
+  if (typeof document === "undefined") return;
+  clearRevertFeedback();
+
+  document?.getElementById?.("timetable-views-container")?.classList?.add?.("is-revert-flash");
+
+  if (activeViewMode === "cohorts_4") {
+    for (const cohortId of course.cohorts) {
+      document
+        ?.querySelectorAll?.(`.cohort-board-card[data-cohort-id="${cohortId}"]`)
+        ?.forEach((card) => card.classList?.add?.("is-revert-cohort"));
+      document
+        ?.querySelectorAll?.(
+          `.mini-slot-td[data-cohort-id="${cohortId}"][data-day="${toDay}"][data-period="${toPeriod}"]`
+        )
+        ?.forEach((cell) => cell.classList?.add?.("is-drop-rejected"));
+    }
+  } else if (activeViewMode === "professors_matrix") {
+    document
+      ?.querySelectorAll?.(
+        `.matrix-slot-cell[data-prof-id="${course.professorId}"][data-day="${toDay}"][data-period="${toPeriod}"]`
+      )
+      ?.forEach((cell) => cell.classList?.add?.("is-drop-rejected"));
+  } else {
+    const selector = toRoomId
+      ? `.matrix-slot-cell[data-room-id="${toRoomId}"][data-day="${toDay}"][data-period="${toPeriod}"]`
+      : `.matrix-slot-cell[data-day="${toDay}"][data-period="${toPeriod}"]`;
+    document?.querySelectorAll?.(selector)?.forEach((cell) => {
+      cell.classList?.add?.("is-drop-rejected");
+    });
+  }
+
+  document
+    ?.querySelectorAll?.(
+      `[data-course-id="${course.id}"][data-day="${fromDay}"][data-period="${fromPeriod}"]`
+    )
+    ?.forEach((cardEl) => cardEl.classList?.add?.("is-card-reverted"));
+
+  if (typeof setTimeout === "function") {
+    revertFeedbackTimer = setTimeout(() => {
+      revertFeedbackTimer = null;
+      clearRevertFeedback();
+    }, 2200);
+  }
+}
 
 function cleanupDragTargets(): void {
-  document.querySelectorAll(".is-drag-target, .is-drag-invalid, .is-dragging").forEach((el) => {
-    el.classList.remove("is-drag-target", "is-drag-invalid", "is-dragging");
+  document
+    ?.querySelectorAll?.(
+      ".is-drag-target, .is-drag-invalid, .is-dragging, .is-drag-cascade-target, .is-drag-blocked-hint"
+    )
+    ?.forEach((el) => {
+      el.classList?.remove?.(
+        "is-drag-target",
+        "is-drag-invalid",
+        "is-dragging",
+        "is-drag-cascade-target",
+        "is-drag-blocked-hint"
+      );
+    });
+}
+
+function focusCascadeCourseCards(courseId: string | null): void {
+  document?.querySelectorAll?.(".is-cascade-focused")?.forEach((el) => {
+    el.classList?.remove?.("is-cascade-focused");
   });
+  if (!courseId) return;
+  document
+    ?.querySelectorAll?.(
+      `.course-session-card[data-course-id="${courseId}"], .matrix-course-btn[data-course-id="${courseId}"], [data-vacated-course-id="${courseId}"]`
+    )
+    ?.forEach((el) => {
+      el.classList?.add?.("is-cascade-focused");
+    });
+}
+
+function highlightDragPreviewSlots(payload: TimetableDragPayload): void {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+  const course = appState.courses.find((c) => c.id === payload.courseId);
+  if (!course) return;
+  const prof = appState.professors.find((p) => p.id === course.professorId);
+  const courseMap = new Map(appState.courses.map((c) => [c.id, c]));
+  const compatibleRoomIds = new Set(
+    appState.rooms
+      .filter((r) => isRoomCompatibleWithCourse(r, course, appState.config).compatible)
+      .map((r) => r.id)
+  );
+
+  const noOverlapPartnerIds = new Set<string>();
+  for (const r of appState.customRules) {
+    if (!r.enabled || r.isHard === false || r.kind !== "course_no_overlap") continue;
+    if (r.courseId === course.id && r.secondCourseId) noOverlapPartnerIds.add(r.secondCourseId);
+    if (r.secondCourseId === course.id && r.courseId) noOverlapPartnerIds.add(r.courseId);
+  }
+
+  const customMaxRule = prof
+    ? appState.customRules.find(
+        (r) =>
+          r.enabled &&
+          r.isHard !== false &&
+          r.kind === "prof_max_daily" &&
+          r.professorId === prof.id
+      )
+    : undefined;
+  const maxDaily =
+    customMaxRule?.maxDailySessions ??
+    (prof
+      ? Math.min(prof.maxSessionsPerDay, appState.config.maxProfessorSessionsPerDay)
+      : appState.config.maxProfessorSessionsPerDay);
+
+  document
+    .querySelectorAll<HTMLElement>(".mini-slot-td[data-day][data-period], .matrix-slot-cell[data-day][data-period]")
+    .forEach((cell) => {
+      const day = cell.dataset.day as TimetableDay | undefined;
+      const period = Number(cell.dataset.period) as TimetablePeriod;
+      if (!day || !period) return;
+      const cellRoomId = cell.dataset.roomId;
+      const cellProfId = cell.dataset.profId;
+      const cellCohortId = cell.dataset.cohortId;
+
+      // In cohorts_4 view, scope drag preview highlights to the cohorts taking this course
+      if (cellCohortId && !(course.cohorts as readonly string[]).includes(cellCohortId)) {
+        return;
+      }
+
+      // Skip source cell itself (allow room swaps within rooms_matrix)
+      if (
+        day === payload.fromDay &&
+        period === payload.fromPeriod &&
+        (!cellRoomId || cellRoomId === payload.fromRoomId) &&
+        (!cellProfId || cellProfId === payload.fromProfId)
+      ) {
+        return;
+      }
+
+      if (cellProfId && cellProfId !== course.professorId) {
+        cell.classList.add("is-drag-blocked-hint");
+        return;
+      }
+
+      const enforceProfDays = prof
+        ? prof.employment === "adjunct"
+          ? appState.config.enforceAdjunctDayRestrictions
+          : appState.config.enforceProfessorAvailability
+        : false;
+      const isProfDayNg = Boolean(prof && enforceProfDays && prof.unavailableDays.includes(day));
+      const isProfSlotNg = Boolean(
+        prof &&
+          appState.config.enforceProfessorAvailability &&
+          prof.unavailableSlots.some((u) => u.day === day && u.period === period)
+      );
+      const isForbidRule = appState.customRules.some(
+        (r) =>
+          r.enabled &&
+          r.isHard !== false &&
+          r.kind === "forbid_slot" &&
+          (r.courseId === course.id || r.professorId === course.professorId) &&
+          (!r.days || r.days.length === 0 || r.days.includes(day)) &&
+          (!r.periods || r.periods.length === 0 || r.periods.includes(period))
+      );
+      const isClosedRoom = Boolean(
+        cellRoomId &&
+          appState.customRules.some(
+            (r) =>
+              r.enabled &&
+              r.isHard !== false &&
+              r.kind === "room_closure" &&
+              r.roomId === cellRoomId &&
+              (!r.days || r.days.length === 0 || r.days.includes(day)) &&
+              (!r.periods || r.periods.length === 0 || r.periods.includes(period))
+          )
+      );
+      const isIncompatRoom = Boolean(cellRoomId && !compatibleRoomIds.has(cellRoomId));
+
+      if (isProfDayNg || isProfSlotNg || isForbidRule || isClosedRoom || isIncompatRoom) {
+        cell.classList.add("is-drag-blocked-hint");
+        return;
+      }
+
+      if (!currentTimetable) return;
+      const slotSessions = (currentTimetable.bySlot[`${day}_${period}`] ?? []).filter(
+        (s) => !(s.courseId === payload.courseId && day === payload.fromDay && period === payload.fromPeriod)
+      );
+      const hasProfCollision = slotSessions.some(
+        (s) => courseMap.get(s.courseId)?.professorId === course.professorId
+      );
+      const profDayLoad =
+        day === payload.fromDay
+          ? 0
+          : currentTimetable.sessions.filter(
+              (s) => s.day === day && courseMap.get(s.courseId)?.professorId === course.professorId
+            ).length;
+      const hitsProfDailyCap = Boolean(day !== payload.fromDay && profDayLoad >= maxDaily);
+      const hasCohortCollision =
+        appState.config.enforceCohortNoOverlap &&
+        slotSessions.some((s) => {
+          const other = courseMap.get(s.courseId);
+          return other && other.cohorts.some((coh) => course.cohorts.includes(coh));
+        });
+      const occupiedCompatCount = slotSessions.filter((s) => compatibleRoomIds.has(s.roomId)).length;
+      const hasRoomCollision = cellRoomId
+        ? Boolean(currentTimetable.bySlotAndRoom[`${day}_${period}_${cellRoomId}`])
+        : compatibleRoomIds.size > 0 && occupiedCompatCount >= compatibleRoomIds.size;
+      const hasRuleOverlap = slotSessions.some((s) => noOverlapPartnerIds.has(s.courseId));
+
+      if (
+        hasProfCollision ||
+        hitsProfDailyCap ||
+        hasCohortCollision ||
+        hasRoomCollision ||
+        hasRuleOverlap
+      ) {
+        cell.classList.add("is-drag-cascade-target");
+      }
+    });
 }
 
 function downloadTextFile(filename: string, content: string, mime = "text/csv;charset=utf-8"): void {
@@ -409,17 +649,34 @@ export function setAiDrawerOpen(open: boolean): void {
 
 export function clearWorkspaceActionBanner(): void {
   if (typeof document === "undefined") return;
+  clearRevertFeedback();
   const banner = document.getElementById("workspace-action-banner");
   const body = document.getElementById("workspace-action-body");
-  if (banner) banner.hidden = true;
+  if (banner) {
+    banner.hidden = true;
+    banner.classList?.remove?.("is-revert-pulse");
+    if (banner.dataset) {
+      delete banner.dataset.revert;
+    }
+  }
   if (body) body.replaceChildren();
+  focusCascadeCourseCards(null);
 }
 
 export function showWorkspaceNotice(
   title: string,
   opts?: {
     variant?: "info" | "success" | "warning" | "error";
+    emphasizeRevert?: boolean;
     detailLines?: string[];
+    cascadeSteps?: Array<{
+      courseId: string;
+      stepLabel: string;
+      courseLabel: string;
+      transition: string;
+      reason: string;
+      isUserMove: boolean;
+    }>;
     showBanner?: boolean;
     clearBanner?: boolean;
     autoHideMs?: number;
@@ -435,11 +692,79 @@ export function showWorkspaceNotice(
   if (opts?.showBanner && banner && bannerBody) {
     bannerBody.replaceChildren();
     banner.dataset.variant = variant;
+    banner.classList?.remove?.("is-revert-pulse");
+    if (opts.emphasizeRevert) {
+      banner.dataset.revert = "true";
+    } else if (banner.dataset) {
+      delete banner.dataset.revert;
+    }
     const heading = document.createElement("strong");
     heading.className = "workspace-banner-title";
     heading.textContent = title;
     bannerBody.appendChild(heading);
-    if (opts.detailLines && opts.detailLines.length > 0) {
+    if (opts.cascadeSteps && opts.cascadeSteps.length > 0) {
+      const list = document.createElement("ol");
+      list.className = "workspace-cascade-list";
+      let stickyCourseId: string | null = null;
+      const stepButtons: HTMLButtonElement[] = [];
+
+      for (const step of opts.cascadeSteps) {
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = step.isUserMove
+          ? "cascade-step-btn is-user-step"
+          : "cascade-step-btn is-auto-step";
+        btn.dataset.courseId = step.courseId;
+
+        const badge = document.createElement("span");
+        badge.className = "cascade-step-badge";
+        badge.textContent = step.stepLabel;
+
+        const courseEl = document.createElement("span");
+        courseEl.className = "cascade-step-course";
+        courseEl.textContent = step.courseLabel;
+
+        const arrowEl = document.createElement("span");
+        arrowEl.className = "cascade-step-arrow";
+        arrowEl.textContent = step.transition;
+
+        btn.append(badge, courseEl, arrowEl);
+        if (step.reason) {
+          const reasonEl = document.createElement("span");
+          reasonEl.className = "cascade-step-reason";
+          reasonEl.textContent = step.reason;
+          btn.appendChild(reasonEl);
+        }
+
+        btn.addEventListener("mouseenter", () => {
+          focusCascadeCourseCards(step.courseId);
+        });
+        btn.addEventListener("mouseleave", () => {
+          focusCascadeCourseCards(stickyCourseId);
+        });
+        btn.addEventListener("click", () => {
+          const isSame = stickyCourseId === step.courseId;
+          stickyCourseId = isSame ? null : step.courseId;
+          for (const sb of stepButtons) {
+            sb.classList?.toggle?.("is-active", !isSame && sb === btn);
+          }
+          focusCascadeCourseCards(stickyCourseId);
+          if (!isSame) {
+            document
+              ?.querySelector?.(
+                `.course-session-card[data-course-id="${step.courseId}"], .matrix-course-btn[data-course-id="${step.courseId}"]`
+              )
+              ?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+          }
+        });
+
+        stepButtons.push(btn);
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+      bannerBody.appendChild(list);
+    } else if (opts.detailLines && opts.detailLines.length > 0) {
       const list = document.createElement("ul");
       list.className = "workspace-banner-list";
       for (const line of opts.detailLines) {
@@ -450,6 +775,10 @@ export function showWorkspaceNotice(
       bannerBody.appendChild(list);
     }
     banner.hidden = false;
+    if (opts.emphasizeRevert) {
+      void banner.offsetWidth;
+      banner.classList?.add?.("is-revert-pulse");
+    }
   } else if (opts?.clearBanner) {
     clearWorkspaceActionBanner();
   }
@@ -461,7 +790,9 @@ export function showWorkspaceNotice(
   if (!toastRegion) return;
 
   const toast = document.createElement("div");
-  toast.className = `workspace-toast workspace-toast-${variant}`;
+  toast.className = opts?.emphasizeRevert
+    ? `workspace-toast workspace-toast-${variant} workspace-toast-revert`
+    : `workspace-toast workspace-toast-${variant}`;
 
   const content = document.createElement("div");
   content.className = "workspace-toast-content";
@@ -896,26 +1227,18 @@ function renderTimetableBoard(): void {
   const cohortsGrid = document.getElementById("view-cohorts-grid");
   const matrixWrap = document.getElementById("view-matrix-wrap");
 
-  if (!currentTimetable) {
-    if (heroStateEl) heroStateEl.hidden = false;
-    if (controlsBarEl) controlsBarEl.hidden = true;
-    if (crossHighlightEl) crossHighlightEl.hidden = true;
-    if (guideEl) guideEl.hidden = true;
-    if (viewsContainerEl) viewsContainerEl.hidden = true;
-    if (cohortsGrid) cohortsGrid.hidden = true;
-    if (matrixWrap) matrixWrap.hidden = true;
-    return;
-  }
-
-  if (heroStateEl) heroStateEl.hidden = true;
+  const isScheduled = Boolean(currentTimetable);
+  if (heroStateEl) heroStateEl.hidden = isScheduled;
   if (controlsBarEl) controlsBarEl.hidden = false;
-  if (crossHighlightEl) crossHighlightEl.hidden = false;
+  if (crossHighlightEl) crossHighlightEl.hidden = !isScheduled;
   if (guideEl) {
-    guideEl.hidden = false;
-    const guideDragEl = document.getElementById("board-guide-drag");
-    const guideOptEl = document.getElementById("board-guide-optimize");
-    if (guideDragEl) guideDragEl.textContent = ui.boardGuideDrag;
-    if (guideOptEl) guideOptEl.textContent = ui.boardGuideOptimize;
+    guideEl.hidden = !isScheduled;
+    if (isScheduled) {
+      const guideDragEl = document.getElementById("board-guide-drag");
+      const guideOptEl = document.getElementById("board-guide-optimize");
+      if (guideDragEl) guideDragEl.textContent = ui.boardGuideDrag;
+      if (guideOptEl) guideOptEl.textContent = ui.boardGuideOptimize;
+    }
   }
   if (viewsContainerEl) viewsContainerEl.hidden = false;
 
@@ -937,13 +1260,36 @@ function renderTimetableBoard(): void {
 
   const changedCourseSlots = new Set<string>();
   const diffReasonBySlotCourse = new Map<string, string>();
+  const diffEntryBySlotCourse = new Map<string, TimetableCellDiff>();
+  const vacatedBySlotCohort = new Map<
+    string,
+    { courseId: string; courseShortTitle: string; nextSlotLabel: string }
+  >();
   if (highlightDiff && lastSolveOutcome?.diffFromPrevious) {
     for (const ch of lastSolveOutcome.diffFromPrevious.changes) {
       const key = `${ch.courseId}_${ch.nextDay}_${ch.nextPeriod}`;
       changedCourseSlots.add(key);
+      diffEntryBySlotCourse.set(key, ch);
       const reasonText = formatDiffReasonI18n(ch.reason, appState, activeLang);
       if (reasonText) {
         diffReasonBySlotCourse.set(key, reasonText);
+      }
+      if (ch.prevDay !== ch.nextDay || ch.prevPeriod !== ch.nextPeriod) {
+        const movedCourse = courseMap.get(ch.courseId);
+        if (movedCourse) {
+          const cTitle = getCourseI18n(movedCourse, activeLang).shortTitle;
+          const nextSlotLabel = formatSlotI18n(ch.nextDay, ch.nextPeriod, activeLang);
+          for (const cohId of movedCourse.cohorts) {
+            const vacKey = `${cohId}_${ch.prevDay}_${ch.prevPeriod}`;
+            if (!vacatedBySlotCohort.has(vacKey)) {
+              vacatedBySlotCohort.set(vacKey, {
+                courseId: ch.courseId,
+                courseShortTitle: cTitle,
+                nextSlotLabel,
+              });
+            }
+          }
+        }
       }
     }
   }
@@ -959,7 +1305,10 @@ function renderTimetableBoard(): void {
     for (const cohort of STUDENT_COHORTS) {
       const cohortI18n = COHORT_I18N[activeLang][cohort.id];
       const card = document.createElement("div");
-      card.className = "cohort-board-card";
+      card.className = isScheduled
+        ? "cohort-board-card"
+        : "cohort-board-card is-unscheduled";
+      card.dataset.cohortId = cohort.id;
 
       const header = document.createElement("div");
       header.className = "cohort-board-header";
@@ -970,25 +1319,50 @@ function renderTimetableBoard(): void {
         zh: `🎓 ${cohortI18n.label} 课表`,
       });
 
+      const cohortCourses = appState.courses.filter((c) => c.cohorts.includes(cohort.id));
+      const plannedSessions = cohortCourses.reduce((acc, c) => acc + c.sessionsPerWeek, 0);
       const cohortSum = currentEvaluation?.cohortSummaries[cohort.id];
       const metaSpan = document.createElement("span");
       metaSpan.className = "cohort-board-meta";
       if (cohortSum) {
-        metaSpan.textContent = formatUiTemplate(UI_TEXT_I18N[activeLang].cohortMetaFull, {
+        metaSpan.textContent = formatUiTemplate(ui.cohortMetaFull, {
           students: cohort.studentCount,
           sessions: cohortSum.totalSessions,
           gaps: cohortSum.hollowGapsCount,
         });
       } else {
-        metaSpan.textContent = pickTimetableLang(activeLang, {
-          ja: `${cohort.studentCount}名`,
-          en: `${cohort.studentCount} stu`,
-          zh: `${cohort.studentCount}人`,
+        metaSpan.textContent = formatUiTemplate(ui.cohortMetaUnscheduled, {
+          students: cohort.studentCount,
+          sessions: plannedSessions,
         });
       }
 
       header.append(titleSpan, metaSpan);
       card.appendChild(header);
+
+      if (!isScheduled && cohortCourses.length > 0) {
+        const queuedStrip = document.createElement("div");
+        queuedStrip.className = "cohort-queued-strip";
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "cohort-queued-label";
+        labelSpan.textContent = formatUiTemplate(ui.queuedStripPrefix, {
+          count: cohortCourses.length,
+        });
+        queuedStrip.appendChild(labelSpan);
+        for (const qc of cohortCourses.slice(0, 5)) {
+          const chip = document.createElement("span");
+          chip.className = "queued-course-chip";
+          chip.textContent = getCourseI18n(qc, activeLang).shortTitle;
+          queuedStrip.appendChild(chip);
+        }
+        if (cohortCourses.length > 5) {
+          const moreChip = document.createElement("span");
+          moreChip.className = "queued-course-chip is-overflow";
+          moreChip.textContent = `+${cohortCourses.length - 5}`;
+          queuedStrip.appendChild(moreChip);
+        }
+        card.appendChild(queuedStrip);
+      }
 
       const tbl = document.createElement("table");
       tbl.className = "mini-timetable";
@@ -1092,6 +1466,7 @@ function renderTimetableBoard(): void {
               btn.title = diffReason ? `${baseTitle}\n💡 [${diffReason}]` : baseTitle;
 
               btn.addEventListener("dragstart", (e) => {
+                clearRevertFeedback();
                 activeDragPayload = {
                   courseId: course.id,
                   sessionIndex: s.sessionIndex,
@@ -1102,6 +1477,7 @@ function renderTimetableBoard(): void {
                   sourceView: "cohorts_4",
                 };
                 btn.classList.add("is-dragging");
+                highlightDragPreviewSlots(activeDragPayload);
                 if (e.dataTransfer) {
                   e.dataTransfer.setData("text/plain", course.id);
                   e.dataTransfer.effectAllowed = "move";
@@ -1121,8 +1497,14 @@ function renderTimetableBoard(): void {
               if (pinnedCourseSlots.has(slotCourseKey)) {
                 btn.classList.add("cell-pinned-outline");
               }
+              const diffEntry = diffEntryBySlotCourse.get(slotCourseKey);
               if (changedCourseSlots.has(slotCourseKey)) {
                 btn.classList.add("cell-diff-changed");
+                btn.classList.add(
+                  diffEntry?.isUserPinned || diffEntry?.reason?.kind === "user_pin"
+                    ? "is-user-move"
+                    : "is-auto-cascade"
+                );
               }
 
               const topRow = document.createElement("div");
@@ -1158,6 +1540,31 @@ function renderTimetableBoard(): void {
               metaRow.append(profSpan, capSpan);
 
               btn.append(topRow, titleRow, metaRow);
+              if (course.cohorts.length > 1) {
+                const jointPill = document.createElement("div");
+                jointPill.className = "card-joint-pill";
+                const sep = activeLang === "ja" ? "\u30FB" : "/";
+                const cohortList = course.cohorts
+                  .map((cid) => COHORT_I18N[activeLang][cid].shortLabel)
+                  .join(sep);
+                jointPill.textContent = formatUiTemplate(ui.jointCohortTag, {
+                  cohorts: cohortList,
+                });
+                btn.appendChild(jointPill);
+              }
+              if (diffEntry) {
+                const movedBadge = document.createElement("div");
+                movedBadge.className = "card-moved-badge";
+                const prevRoom = roomMap.get(diffEntry.prevRoomId);
+                const prevFromLabel =
+                  diffEntry.prevDay === day && diffEntry.prevPeriod === period
+                    ? prevRoom
+                      ? getRoomI18n(prevRoom, activeLang).shortName
+                      : diffEntry.prevRoomId
+                    : formatSlotI18n(diffEntry.prevDay, diffEntry.prevPeriod, activeLang);
+                movedBadge.textContent = `${ui.cardMovedFromPrefix}${prevFromLabel}`;
+                btn.appendChild(movedBadge);
+              }
               btn.addEventListener("click", () => {
                 if (isDraggingJustFinished) return;
                 openSlotInspectorDialog(day, period, s);
@@ -1166,15 +1573,39 @@ function renderTimetableBoard(): void {
             }
             td.appendChild(stack);
           } else {
+            const vacInfo = isScheduled
+              ? vacatedBySlotCohort.get(`${cohort.id}_${day}_${period}`)
+              : undefined;
             const emptyBtn = document.createElement("button");
             emptyBtn.type = "button";
-            emptyBtn.className = "mini-slot-empty";
-            emptyBtn.textContent = ui.pinEmptySlotBtn;
-            emptyBtn.title = pickTimetableLang(activeLang, {
-              ja: `${cohortI18n.shortLabel}\u306E科目\u3092 ${formatSlotI18n(day, period, activeLang)} \u306B固定`,
-              en: `Pin a ${cohortI18n.shortLabel} course to ${formatSlotI18n(day, period, activeLang)}`,
-              zh: `将${cohortI18n.shortLabel}课程固定在 ${formatSlotI18n(day, period, activeLang)}`,
-            });
+            if (vacInfo) {
+              emptyBtn.className = "mini-slot-empty mini-slot-vacated";
+              emptyBtn.dataset.vacatedCourseId = vacInfo.courseId;
+              const nameSpan = document.createElement("span");
+              nameSpan.className = "vacated-course-name";
+              nameSpan.textContent = vacInfo.courseShortTitle;
+              const destSpan = document.createElement("span");
+              destSpan.className = "vacated-dest-hint";
+              destSpan.textContent = `${ui.slotVacatedPrefix}${vacInfo.nextSlotLabel}`;
+              emptyBtn.append(nameSpan, destSpan);
+              emptyBtn.title = `${vacInfo.courseShortTitle} (${ui.slotVacatedPrefix}${vacInfo.nextSlotLabel})`;
+              emptyBtn.addEventListener("mouseenter", () => {
+                focusCascadeCourseCards(vacInfo.courseId);
+              });
+              emptyBtn.addEventListener("mouseleave", () => {
+                focusCascadeCourseCards(null);
+              });
+            } else {
+              emptyBtn.className = isScheduled
+                ? "mini-slot-empty"
+                : "mini-slot-empty is-unscheduled";
+              emptyBtn.textContent = ui.pinEmptySlotBtn;
+              emptyBtn.title = pickTimetableLang(activeLang, {
+                ja: `${cohortI18n.shortLabel}\u306E科目\u3092 ${formatSlotI18n(day, period, activeLang)} \u306B固定`,
+                en: `Pin a ${cohortI18n.shortLabel} course to ${formatSlotI18n(day, period, activeLang)}`,
+                zh: `将${cohortI18n.shortLabel}课程固定在 ${formatSlotI18n(day, period, activeLang)}`,
+              });
+            }
             emptyBtn.addEventListener("click", () => {
               if (isDraggingJustFinished) return;
               openSlotInspectorDialog(day, period, null);
@@ -1368,6 +1799,7 @@ function renderTimetableBoard(): void {
             btn.title = diffReason ? `${baseTitle}\n💡 [${diffReason}]` : baseTitle;
 
             btn.addEventListener("dragstart", (e) => {
+              clearRevertFeedback();
               activeDragPayload = {
                 courseId: c.id,
                 sessionIndex: assigned.sessionIndex,
@@ -1378,6 +1810,7 @@ function renderTimetableBoard(): void {
                 sourceView: "professors_matrix",
               };
               btn.classList.add("is-dragging");
+              highlightDragPreviewSlots(activeDragPayload);
               if (e.dataTransfer) {
                 e.dataTransfer.setData("text/plain", c.id);
                 e.dataTransfer.effectAllowed = "move";
@@ -1536,6 +1969,7 @@ function renderTimetableBoard(): void {
             btn.title = diffReason ? `${baseTitle}\n💡 [${diffReason}]` : baseTitle;
 
             btn.addEventListener("dragstart", (e) => {
+              clearRevertFeedback();
               activeDragPayload = {
                 courseId: c.id,
                 sessionIndex: assigned.sessionIndex,
@@ -1546,6 +1980,7 @@ function renderTimetableBoard(): void {
                 sourceView: "rooms_matrix",
               };
               btn.classList.add("is-dragging");
+              highlightDragPreviewSlots(activeDragPayload);
               if (e.dataTransfer) {
                 e.dataTransfer.setData("text/plain", c.id);
                 e.dataTransfer.effectAllowed = "move";
@@ -1744,9 +2179,9 @@ function renderCatalogTables(): void {
       genBtn.className = "btn-solve-primary";
       genBtn.textContent = ui.btnCatGenerate;
       genBtn.title = pickTimetableLang(activeLang, {
-        ja: "情報科学科\u30E2\u30C7\u30EB（10教員\u30FB7教室\u30FB25科目\u30FB計30\u30B3\u30DE）\u306E\u30B5\u30F3\u30D7\u30EB\u30C7\u30FC\u30BF\u3092読\u307F込\u307F\u307E\u3059",
-        en: "Load sample CS department benchmark data (10 faculty, 7 rooms, 25 courses / 30 slots)",
-        zh: "载入计算机系示例数据（10位教师\u30FB7间教室\u30FB25门课\u30FB计30节）",
+        ja: "情報科学科\u30E2\u30C7\u30EB（10教員\u30FB7教室\u30FB30科目\u30FB計36\u30B3\u30DE）\u306E\u30B5\u30F3\u30D7\u30EB\u30C7\u30FC\u30BF\u3092読\u307F込\u307F\u307E\u3059",
+        en: "Load sample CS department benchmark data (10 faculty, 7 rooms, 30 courses / 36 slots)",
+        zh: "载入计算机系示例数据（10位教师\u30FB7间教室\u30FB30门课\u30FB计36节）",
       });
     } else {
       genBtn.className = "btn-toolbar-outline";
@@ -1756,9 +2191,9 @@ function renderCatalogTables(): void {
         zh: "🎲 重新生成示例",
       });
       genBtn.title = pickTimetableLang(activeLang, {
-        ja: "教員10名\u30FB教室7室\u30FB25科目\u306E\u30B5\u30F3\u30D7\u30EB\u30C7\u30FC\u30BF\u3092再生成\u3057\u307E\u3059",
-        en: "Regenerate benchmark sample data (10 faculty, 7 rooms, 25 courses)",
-        zh: "重新生成示例数据（10位教师\u30FB7间教室\u30FB25门课）",
+        ja: "教員10名\u30FB教室7室\u30FB30科目\u306E\u30B5\u30F3\u30D7\u30EB\u30C7\u30FC\u30BF\u3092再生成\u3057\u307E\u3059",
+        en: "Regenerate benchmark sample data (10 faculty, 7 rooms, 30 courses)",
+        zh: "重新生成示例数据（10位教师\u30FB7间教室\u30FB30门课）",
       });
     }
   }
@@ -2894,11 +3329,13 @@ export async function applyDropMove(
       room: roomText,
     });
     showWorkspaceNotice(revertTitle, {
-      variant: "warning",
+      variant: "error",
+      emphasizeRevert: true,
       showBanner: true,
       detailLines,
       autoHideMs: 8500,
     });
+    flashRevertFeedback(course, payload.fromDay, payload.fromPeriod, toDay, toPeriod, toRoomId);
   } else if (outcome.diffFromPrevious && outcome.diffFromPrevious.changes.length > 0) {
     const ui = UI_TEXT_I18N[activeLang];
     const diff = outcome.diffFromPrevious;
@@ -2906,6 +3343,40 @@ export async function applyDropMove(
       (ch) => !(ch.courseId === course.id && ch.nextDay === toDay && ch.nextPeriod === toPeriod)
     );
     if (cascadedChanges.length > 0) {
+      const userMovedChange = diff.changes.find(
+        (ch) => ch.courseId === course.id && ch.nextDay === toDay && ch.nextPeriod === toPeriod
+      );
+      const userPrevStr = formatSlotI18n(
+        userMovedChange?.prevDay ?? payload.fromDay,
+        userMovedChange?.prevPeriod ?? payload.fromPeriod,
+        activeLang
+      );
+      const userNextStr = formatSlotI18n(toDay, toPeriod, activeLang);
+      const cascadeSteps = [
+        {
+          courseId: course.id,
+          stepLabel: ui.cascadeStepUser,
+          courseLabel: courseI18n.title,
+          transition: `${userPrevStr} → ${userNextStr}${roomText}`,
+          reason: formatDiffReasonI18n({ kind: "user_pin" }, appState, activeLang),
+          isUserMove: true,
+        },
+        ...cascadedChanges.map((ch, idx) => {
+          const cProfile = appState.courses.find((c) => c.id === ch.courseId);
+          const title = cProfile ? getCourseI18n(cProfile, activeLang).title : ch.courseTitle;
+          const prevSlotStr = formatSlotI18n(ch.prevDay, ch.prevPeriod, activeLang);
+          const nextSlotStr = formatSlotI18n(ch.nextDay, ch.nextPeriod, activeLang);
+          const reasonStr = formatDiffReasonI18n(ch.reason, appState, activeLang);
+          return {
+            courseId: ch.courseId,
+            stepLabel: formatUiTemplate(ui.cascadeStepAuto, { step: idx + 1 }),
+            courseLabel: title,
+            transition: `${prevSlotStr} → ${nextSlotStr}`,
+            reason: reasonStr,
+            isUserMove: false,
+          };
+        }),
+      ];
       const diffLines = cascadedChanges.map((ch) => {
         const cProfile = appState.courses.find((c) => c.id === ch.courseId);
         const title = cProfile ? getCourseI18n(cProfile, activeLang).title : ch.courseTitle;
@@ -2927,6 +3398,7 @@ export async function applyDropMove(
         variant: "success",
         showBanner: true,
         detailLines: diffLines,
+        cascadeSteps,
         autoHideMs: 7500,
       });
     } else {
@@ -3035,9 +3507,9 @@ export function applyTimetableLang(lang: TimetableLang): void {
   const metaDesc = document.querySelector<HTMLMetaElement>('meta[name="description"]');
   if (metaDesc) {
     metaDesc.content = pickTimetableLang(lang, {
-      ja: "\u30D6\u30E9\u30A6\u30B6内蔵 Gemini Nano \u3067教員\u30FB教務課\u306E複雑\u306A要望\u3092入力\u3057、WaSHI (HiGHS) \u3067大学時間割編成問題(UCTP: 25科目\u30FB30\u30B3\u30DE\u30FB7教室\u30FB10教員)\u3092最適化\u30FB矛盾診断\u3059\u308B\u30C7\u30E2。",
+      ja: "\u30D6\u30E9\u30A6\u30B6内蔵 Gemini Nano \u3067教員\u30FB教務課\u306E複雑\u306A要望\u3092入力\u3057、WaSHI (HiGHS) \u3067大学時間割編成問題(UCTP: 30科目\u30FB36\u30B3\u30DE\u30FB7教室\u30FB10教員)\u3092最適化\u30FB矛盾診断\u3059\u308B\u30C7\u30E2。",
       en: "Interactive University Course Timetabling (UCTP) AI Copilot powered by Chrome Built-in AI (Gemini Nano) and WaSHI (HiGHS WASM MIP solver).",
-      zh: "基于浏览器端侧 Gemini Nano 与 WaSHI (HiGHS) 求解器的大学排课问题 (UCTP: 25门课\u30FB30节课\u30FB7间教室\u30FB10位教师) 优化与冲突诊断演示。",
+      zh: "基于浏览器端侧 Gemini Nano 与 WaSHI (HiGHS) 求解器的大学排课问题 (UCTP: 30门课\u30FB36节课\u30FB7间教室\u30FB10位教师) 优化与冲突诊断演示。",
     });
   }
   setText("nav-link-theory", ui.btnTheory);

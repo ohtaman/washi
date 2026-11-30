@@ -9,7 +9,7 @@
     <title>大学時間割編成 AI Copilot — Gemini Nano × WaSHI</title>
     <meta
       name="description"
-      content="University Course Timetabling Problem (UCTP) AI Copilot demo: 25 courses, 30 sessions, 7 rooms, 10 faculty optimized and diagnosed with Chrome Built-in AI (Gemini Nano) and WaSHI (HiGHS)."
+      content="University Course Timetabling Problem (UCTP) AI Copilot demo: 30 courses, 36 sessions, 7 rooms, 10 faculty optimized and diagnosed with Chrome Built-in AI (Gemini Nano) and WaSHI (HiGHS)."
     />
     <link rel="canonical" href="https://washi.ohtaman.dev/apps/ai-timetable/" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -488,14 +488,16 @@
           aria-labelledby="tab-btn-timetable"
           class="results-tab-panel"
         >
-          <!-- First-View Unscheduled Hero CTA (shown when baseline data exists but timetable === null) -->
-          <div id="unscheduled-hero-state" class="unscheduled-hero-card" hidden>
-            <span id="hero-eyebrow" class="hero-eyebrow">Unscheduled (0/30 slots) · 10 Faculty · 7 Rooms · 25 Courses</span>
-            <h2 id="hero-title" class="hero-title">Auto-Schedule Your Timetable</h2>
-            <p id="hero-desc" class="hero-desc">
-              No timetable slots are pre-filled yet. Click below to run mathematical optimization from scratch and generate a conflict-free schedule.
-            </p>
-            <div class="hero-actions">
+          <!-- First-View Unscheduled Inline Launch Bar (shown above empty boards when timetable === null) -->
+          <div id="unscheduled-hero-state" class="unscheduled-launch-bar" hidden>
+            <div class="launch-bar-copy">
+              <span id="hero-eyebrow" class="hero-eyebrow">Ready · 0/36 placed · 10 Faculty · 7 Rooms · 30 Courses</span>
+              <h2 id="hero-title" class="hero-title">Review the empty boards or auto-schedule now</h2>
+              <p id="hero-desc" class="hero-desc">
+                All 4 cohort grids are coupled across 10 faculty and 7 rooms—auto-schedule to populate and test domino drag-and-drop.
+              </p>
+            </div>
+            <div class="launch-bar-actions">
               <button type="button" id="btn-hero-solve" class="btn-solve-primary hero-primary-btn">
                 ⚡ Auto-Schedule Timetable
               </button>
@@ -640,7 +642,7 @@
                 <p id="cat-mgmt-desc">Master rosters, facilities, and courses for university course timetabling.</p>
               </div>
               <div class="catalog-mgmt-actions">
-                <button type="button" id="btn-cat-generate-sample" class="btn-solve-primary" title="CS Dept Model (10 faculty, 7 rooms, 25 courses / 30 slots)">
+                <button type="button" id="btn-cat-generate-sample" class="btn-solve-primary" title="CS Dept Model (10 faculty, 7 rooms, 30 courses / 36 slots)">
                   🎲 Load Sample Data
                 </button>
                 <button type="button" id="btn-cat-import-csv" class="btn-toolbar-outline" title="📂 Import CSV">
@@ -703,7 +705,7 @@
             </div>
 
             <div class="custom-rules-card">
-              <h3 id="cat-course-title">📚 Course Catalog (25 Courses / 30 Weekly Sessions)</h3>
+              <h3 id="cat-course-title">📚 Course Catalog (30 Courses / 36 Weekly Sessions)</h3>
               <div class="staff-table-wrap">
                 <table class="staff-profile-table">
                   <thead>
@@ -865,11 +867,11 @@
                 </label>
                 <label class="form-field">
                   <span id="lbl-num-maxdaily">Max Daily Sessions per Faculty</span>
-                  <input type="number" id="cfg-maxProfessorSessionsPerDay" min="1" max="5" value="3" />
+                  <input type="number" id="cfg-maxProfessorSessionsPerDay" min="1" max="5" value="2" />
                 </label>
                 <label class="form-field">
                   <span id="lbl-num-maxcohort">Max Daily Compulsory Sessions per Cohort</span>
-                  <input type="number" id="cfg-maxCohortCompulsoryPerDay" min="1" max="5" value="4" />
+                  <input type="number" id="cfg-maxCohortCompulsoryPerDay" min="1" max="5" value="3" />
                 </label>
                 <label class="form-field">
                   <span id="lbl-num-weightgap">Hollow Gap (Idle Period) Soft Penalty Weight</span>

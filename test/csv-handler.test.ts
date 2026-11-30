@@ -49,6 +49,7 @@ describe("Timetable CSV Handler & Blank Slate Mode", () => {
     expect(p1?.employment).toBe("full_time");
     expect(p1?.unavailableSlots).toEqual([
       { day: "Wed", period: 5, reason: "Faculty Meeting" },
+      { day: "Mon", period: 1, reason: "Department Chair Prep" },
     ]);
     const p2 = parsedProfs.professors.find((p) => p.id === "P02");
     expect(p2?.unavailableSlots).toEqual([

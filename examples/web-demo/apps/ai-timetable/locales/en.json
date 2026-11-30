@@ -149,7 +149,7 @@
     "tutorialClose": "✕ Close",
     "step1Badge": "STEP 1",
     "step1Title": "Master Data (Faculty, Rooms, Courses)",
-    "step1DescHtml": "Benchmark faculty (10), classrooms/labs (7), and courses (25) are pre-loaded. Inspect or import your own CSVs in the <strong>📚 Master Data</strong> tab.",
+    "step1DescHtml": "Benchmark faculty (10), classrooms/labs (7), and courses (30 / 36 sessions) are pre-loaded. Inspect or import your own CSVs in the <strong>📚 Master Data</strong> tab.",
     "step1Btn": "📚 Try: Inspect Master Data",
     "step2Badge": "STEP 2",
     "step2Title": "Configure Rules & Consult AI",
@@ -270,7 +270,7 @@
       "Equipment",
       "Weekly Utilization (of 25)"
     ],
-    "catCourseTitle": "📚 Course Catalog (25 Courses / 30 Weekly Sessions)",
+    "catCourseTitle": "📚 Course Catalog (30 Courses / 36 Weekly Sessions)",
     "catCourseHeaders": [
       "ID",
       "Course Title",
@@ -470,13 +470,13 @@
     "catEmptyTitle": "Get Started with University Timetabling (Master Data)",
     "catEmptyDesc": "To auto-schedule timetables, baseline faculty, classroom, and course data are required. Load sample benchmark data below or import your own CSVs.",
     "catEmptyGenMain": "🎲 Load Sample Data",
-    "catEmptyGenSub": "CS Dept Model (10 faculty, 7 rooms, 25 courses / 30 slots)",
+    "catEmptyGenSub": "CS Dept Model (10 faculty, 7 rooms, 30 courses / 36 slots)",
     "catEmptyImportMain": "📂 Import from CSV Files",
     "catEmptyImportSub": "Upload your faculty, classroom, and course CSV files",
     "catEmptySamplesBtn": "📥 Download Sample CSV Templates",
-    "heroEyebrow": "Unscheduled (0/{sessions} slots) · {profs} Faculty · {rooms} Rooms · {courses} Courses",
-    "heroTitle": "Auto-Schedule Your Timetable",
-    "heroDesc": "No timetable slots are pre-filled yet. Click below to run mathematical optimization from scratch and generate a conflict-free schedule.",
+    "heroEyebrow": "Ready · 0/{sessions} placed · {profs} Faculty · {rooms} Rooms · {courses} Courses",
+    "heroTitle": "Review the empty boards or auto-schedule now",
+    "heroDesc": "All 4 cohort grids are coupled across 10 faculty and 7 rooms—auto-schedule to populate and test domino drag-and-drop.",
     "heroPrimaryBtn": "⚡ Auto-Schedule Timetable",
     "heroDataBtn": "📚 View Data",
     "heroRulesBtn": "⚙️ Rules",
@@ -486,9 +486,16 @@
     "btnControlsToggle": "🎛 Display",
     "btnLegendToggle": "🎨 Legend",
     "toastCloseLabel": "Dismiss",
-    "boardGuideDrag": "🖐️ Drag (or click) any course cell to move & pin it",
-    "boardGuideOptimize": "✨ Other courses auto-rebalance cleanly to stay conflict-free",
+    "boardGuideDrag": "🖐️ Drag any class to another slot — tightly coupled rules trigger domino adjustments",
+    "boardGuideOptimize": "✨ Highlighted moves show each cascading adjustment and its reason",
     "cohortMetaFull": "{students} stu · {sessions}/wk · {gaps} gaps",
+    "cohortMetaUnscheduled": "{students} stu · {sessions} unscheduled",
+    "queuedStripPrefix": "Queued ({count}): ",
+    "cascadeStepUser": "You moved",
+    "cascadeStepAuto": "Auto #{step}",
+    "cardMovedFromPrefix": "From ",
+    "slotVacatedPrefix": "Moved → ",
+    "jointCohortTag": "Joint {cohorts}",
     "statusDiffSuffix": " · {count} moved",
     "statusSummarySolved": "Optimized {courses} courses ({sessions} sessions) · {vars} vars / {constrs} constrs · Gaps {gaps}{diff}",
     "noticeSampleLoaded": "📚 Loaded sample data ({profs} faculty, {rooms} rooms, {courses} courses)",
@@ -718,6 +725,26 @@
     "C25": {
       "title": "Systems Software Colloquium",
       "shortTitle": "Systems Sem"
+    },
+    "C26": {
+      "title": "Computer Architecture Basics",
+      "shortTitle": "Comp Arch"
+    },
+    "C27": {
+      "title": "Applied Mathematics Lab",
+      "shortTitle": "App Math Lab"
+    },
+    "C28": {
+      "title": "Deep Learning Lab",
+      "shortTitle": "DL Lab"
+    },
+    "C29": {
+      "title": "Data Engineering Lab",
+      "shortTitle": "Data Eng Lab"
+    },
+    "C30": {
+      "title": "Systems Programming Lab",
+      "shortTitle": "Sys Prog Lab"
     }
   },
   "slotReasons": {
@@ -729,7 +756,21 @@
     "hq_duty": "HQ Duty (P2+ Preferred)",
     "commute_time": "Commute Time (No P1)",
     "outside_window": "Outside Available Window",
-    "chat_ng_slot": "Chat NG Slot"
+    "chat_ng_slot": "Chat NG Slot",
+    "dept_chair": "Department Chair Prep",
+    "curriculum_comm": "Curriculum Committee",
+    "grant_review": "Grant Review",
+    "lab_seminar": "Lab Seminar",
+    "admissions_comm": "Admissions Committee",
+    "algo_study": "Algorithm Study Group",
+    "dev_comm": "Department Dev Committee",
+    "sys_maint_sync": "System Maintenance Sync",
+    "stats_colloq": "Statistics Colloquium",
+    "data_ethics": "Data Ethics Board",
+    "hw_lab_prep": "Hardware Lab Prep",
+    "curriculum_rev": "Curriculum Review",
+    "design_crit": "Design Critique",
+    "exec_sync": "Executive Sync"
   },
   "csv": {
     "professors": {
@@ -1002,6 +1043,11 @@
     "roomConflict": "Room {room} occupied by \"{otherCourse}\"",
     "profConflict": "Prof. {prof} is teaching \"{otherCourse}\" at this slot",
     "cohortConflict": "Avoid overlap with \"{otherCourse}\" for {cohort}",
+    "profDailyCap": "Prof. {prof} reached daily limit on {day} (with \"{otherCourse}\")",
+    "profConsecCap": "Avoid exceeding consecutive teaching limit for Prof. {prof} on {day}",
+    "cohortDailyCap": "{cohort} reached daily required limit on {day}",
+    "courseRule": "Triggered by curriculum rule with \"{otherCourse}\"",
+    "courseRuleGeneric": "Triggered by course scheduling rule ({rule})",
     "rebalance": "Adjusted to resolve scheduling constraints"
   }
 }
