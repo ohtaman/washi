@@ -1,6 +1,7 @@
 import type { SolveOptions, SolveProgressEvent } from "../../types.js";
 import {
   getHighs,
+  getHighsWasmBinary,
   isHighsCached,
   solveLpWithHighs,
   validateHighsOptions,
@@ -15,7 +16,8 @@ interface PendingSolveRequest {
   id: string;
   lpString: string;
   workerOptions: Record<string, any>;
-  wasmUrl: string;
+  wasmBinary: Uint8Array | null;
+  targetKey: string | Uint8Array;
   reportProgress: boolean;
   dispatched?: boolean;
   startTime: number;
@@ -31,7 +33,8 @@ interface PendingWarmupRequest {
   kind: "WARMUP";
   id: string;
   workerOptions: Record<string, any>;
-  wasmUrl: string;
+  wasmBinary: Uint8Array | null;
+  targetKey: string | Uint8Array;
   dispatched?: boolean;
   cleanupAbort?: () => void;
   resolve: () => void;
@@ -42,7 +45,8 @@ type PendingWorkerRequest = PendingSolveRequest | PendingWarmupRequest;
 
 let workerInstance: Worker | null = null;
 let warmedWorker: Worker | null = null;
-let warmedWorkerWasmUrl: string | null = null;
+let warmedWorkerTarget: string | Uint8Array | null = null;
+let workerSyncedBinary: Uint8Array | null = null;
 let reqIdCounter = 0;
 const pendingRequests = new Map<string, PendingWorkerRequest>();
 
@@ -91,12 +95,24 @@ function dispatchHeadRequestIfIdle(worker: Worker): void {
     return;
   }
   head.dispatched = true;
+  const binaryPayload: { wasmBinary?: Uint8Array | null } = {};
+  let nextSyncedBinary = workerSyncedBinary;
+  if (head.wasmBinary !== null) {
+    if (workerSyncedBinary !== head.wasmBinary) {
+      binaryPayload.wasmBinary = head.wasmBinary;
+      nextSyncedBinary = head.wasmBinary;
+    }
+  } else if (workerSyncedBinary !== null) {
+    binaryPayload.wasmBinary = null;
+    nextSyncedBinary = null;
+  }
   try {
     if (head.kind === "WARMUP") {
       worker.postMessage({
         type: "WARMUP",
         id: head.id,
         options: head.workerOptions,
+        ...binaryPayload,
       });
     } else {
       worker.postMessage({
@@ -104,9 +120,11 @@ function dispatchHeadRequestIfIdle(worker: Worker): void {
         id: head.id,
         lpString: head.lpString,
         options: head.workerOptions,
+        ...binaryPayload,
         ...(head.reportProgress ? { reportProgress: true } : {}),
       });
     }
+    workerSyncedBinary = nextSyncedBinary;
   } catch (err) {
     pendingRequests.delete(head.id);
     head.cleanupAbort?.();
@@ -120,7 +138,8 @@ function terminateActiveWorkerAndRedispatch(): void {
   if (currentWorker) {
     workerInstance = null;
     warmedWorker = null;
-    warmedWorkerWasmUrl = null;
+    warmedWorkerTarget = null;
+    workerSyncedBinary = null;
     currentWorker.terminate();
   }
 
@@ -212,7 +231,7 @@ function getWorker(): Worker | null {
           if (type === "WARMUP_SUCCESS") {
             if (workerInstance === createdWorker) {
               warmedWorker = createdWorker;
-              warmedWorkerWasmUrl = pending.wasmUrl;
+              warmedWorkerTarget = pending.targetKey;
             }
             pending.resolve();
           } else {
@@ -221,7 +240,7 @@ function getWorker(): Worker | null {
         } else if (type === "SOLVE_SUCCESS") {
           if (workerInstance === createdWorker) {
             warmedWorker = createdWorker;
-            warmedWorkerWasmUrl = pending.wasmUrl;
+            warmedWorkerTarget = pending.targetKey;
           }
           pending.resolve({ result, runTime });
         } else {
@@ -236,7 +255,8 @@ function getWorker(): Worker | null {
         if (workerInstance !== createdWorker) return;
         workerInstance = null;
         warmedWorker = null;
-        warmedWorkerWasmUrl = null;
+        warmedWorkerTarget = null;
+        workerSyncedBinary = null;
         createdWorker.terminate();
         for (const pending of pendingRequests.values()) {
           pending.cleanupAbort?.();
@@ -290,9 +310,28 @@ function resolveWorkerForOptions(options: SolveOptions & { useWorker?: boolean }
   return shouldUseWorker(options) ? getWorker() : null;
 }
 
+async function resolveHighsWorkerTarget(
+  options: SolveOptions & { useWorker?: boolean }
+): Promise<{
+  wasmUrl: string | null;
+  wasmBinary: Uint8Array | null;
+  targetKey: string | Uint8Array;
+}> {
+  if (options.wasmUrl) {
+    const wasmUrl = await resolveBrowserWasmUrl(options.wasmUrl);
+    return { wasmUrl, wasmBinary: null, targetKey: wasmUrl };
+  }
+  const binary = getHighsWasmBinary();
+  if (binary !== null) {
+    return { wasmUrl: null, wasmBinary: binary, targetKey: binary };
+  }
+  const wasmUrl = await resolveBrowserWasmUrl();
+  return { wasmUrl, wasmBinary: null, targetKey: wasmUrl };
+}
+
 function sanitizeWorkerOptions(
   options: SolveOptions & { useWorker?: boolean },
-  resolvedWasmUrl: string
+  resolvedWasmUrl: string | null
 ): Record<string, any> {
   const {
     signal: _signal,
@@ -309,7 +348,11 @@ function sanitizeWorkerOptions(
     }
     workerOptions[k] = v;
   }
-  workerOptions.wasmUrl = resolvedWasmUrl;
+  if (resolvedWasmUrl !== null) {
+    workerOptions.wasmUrl = resolvedWasmUrl;
+  } else {
+    delete workerOptions.wasmUrl;
+  }
   return workerOptions;
 }
 
@@ -329,8 +372,8 @@ export async function isHighsWarmed(
   if (!workerInstance || !warmedWorker || warmedWorker !== workerInstance) {
     return false;
   }
-  const resolvedWasmUrl = await resolveBrowserWasmUrl(options.wasmUrl);
-  return warmedWorkerWasmUrl === resolvedWasmUrl;
+  const { targetKey } = await resolveHighsWorkerTarget(options);
+  return warmedWorkerTarget === targetKey;
 }
 
 function attachAbortHandler(
@@ -372,7 +415,7 @@ export async function warmupHighs(
     return { cached: false };
   }
 
-  const resolvedWasmUrl = await resolveBrowserWasmUrl(options.wasmUrl);
+  const target = await resolveHighsWorkerTarget(options);
   if (signal?.aborted) {
     return { cached: false };
   }
@@ -416,11 +459,11 @@ export async function warmupHighs(
     return { cached };
   }
 
-  if (warmedWorker === worker && warmedWorkerWasmUrl === resolvedWasmUrl) {
+  if (warmedWorker === worker && warmedWorkerTarget === target.targetKey) {
     return { cached: true };
   }
 
-  const workerOptions = sanitizeWorkerOptions(options, resolvedWasmUrl);
+  const workerOptions = sanitizeWorkerOptions(options, target.wasmUrl);
   const id = `req_${++reqIdCounter}`;
 
   await new Promise<void>((resolve, reject) => {
@@ -428,7 +471,8 @@ export async function warmupHighs(
       kind: "WARMUP",
       id,
       workerOptions,
-      wasmUrl: resolvedWasmUrl,
+      wasmBinary: target.wasmBinary,
+      targetKey: target.targetKey,
       resolve,
       reject,
     };
@@ -458,7 +502,7 @@ export async function solveLp(
   }
 
   // Resolve before creating the worker so a fast load error cannot precede registration.
-  const resolvedWasmUrl = await resolveBrowserWasmUrl(options.wasmUrl);
+  const target = await resolveHighsWorkerTarget(options);
   if (options.signal?.aborted) {
     return {
       result: createInterruptedRawResult(),
@@ -473,7 +517,7 @@ export async function solveLp(
   }
 
   const { signal, onProgress } = options;
-  const workerOptions = sanitizeWorkerOptions(options, resolvedWasmUrl);
+  const workerOptions = sanitizeWorkerOptions(options, target.wasmUrl);
   const reportProgress = Boolean(onProgress || signal);
 
   const id = `req_${++reqIdCounter}`;
@@ -485,7 +529,8 @@ export async function solveLp(
       id,
       lpString,
       workerOptions,
-      wasmUrl: resolvedWasmUrl,
+      wasmBinary: target.wasmBinary,
+      targetKey: target.targetKey,
       reportProgress,
       startTime,
       onProgress,

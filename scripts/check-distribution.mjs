@@ -365,6 +365,158 @@ async function testZ3WorkerErrorAndRecovery(browserRoot) {
   }
 }
 
+async function testInlineWasmAndFetchFreeVm(packageRoot) {
+  const browserRoot = path.join(packageRoot, "dist/browser");
+  const libRoot = path.join(packageRoot, "dist/lib");
+
+  // 1. Verify inline entry points and type declaration exist in tarball
+  const highsInlinePath = path.join(browserRoot, "solvers/highs-wasm-inline.js");
+  const pumpkinInlinePath = path.join(browserRoot, "solvers/pumpkin-wasm-inline.js");
+  const inlineDtsPath = path.join(packageRoot, "dist/types/modeler/solvers/wasm-inline.d.ts");
+  assert(existsSync(highsInlinePath), "npm tarball missing dist/browser/solvers/highs-wasm-inline.js");
+  assert(existsSync(pumpkinInlinePath), "npm tarball missing dist/browser/solvers/pumpkin-wasm-inline.js");
+  assert(existsSync(inlineDtsPath), "npm tarball missing dist/types/modeler/solvers/wasm-inline.d.ts");
+
+  // 2. Verify default loaders and library builds do NOT reference inline entry points
+  const filesToInspect = [
+    path.join(browserRoot, "washi.js"),
+    path.join(browserRoot, "washi.min.js"),
+    path.join(browserRoot, "solvers/highs.js"),
+    path.join(browserRoot, "solvers/highs-worker.js"),
+    path.join(browserRoot, "solvers/pumpkin.js"),
+    path.join(browserRoot, "solvers/pumpkin-worker.js"),
+  ];
+  for (const entry of await readdir(libRoot, { recursive: true })) {
+    const rel = String(entry);
+    if (rel.endsWith(".js")) {
+      filesToInspect.push(path.join(libRoot, rel));
+    }
+  }
+  for (const filePath of filesToInspect) {
+    const code = await readFile(filePath, "utf8");
+    assert(
+      !code.includes("highs-wasm-inline") && !code.includes("pumpkin-wasm-inline"),
+      `Default bundle ${filePath} must not reference *-wasm-inline`
+    );
+  }
+  console.log("PASS npm tarball: inline wasm entry points exist and are isolated from default loaders");
+
+  // 3. Execute browser ESM bundles in VM with fetch() unconditionally blocked (connect-src 'none')
+  const origin = "http://distribution.test";
+  const base = "/factory/";
+  const entryUrl = `${origin}${base}washi.js`;
+  const resolveFile = (url) => {
+    const parsed = new URL(url, entryUrl);
+    assert.equal(parsed.origin, origin, `unexpected external request: ${url}`);
+    assert(parsed.pathname.startsWith(base));
+    return path.join(browserRoot, parsed.pathname.slice(base.length));
+  };
+  let fetchCalls = 0;
+  const makeContext = async (url, isWorker = false, deliver) => {
+    const context = vm.createContext({
+      console, WebAssembly, performance, URL, Blob, TextDecoder, TextEncoder,
+      setTimeout, clearTimeout, atob, btoa,
+      fetch: async (resource) => {
+        fetchCalls++;
+        throw new Error(`fetch() blocked by connect-src 'none': ${String(resource)}`);
+      },
+    });
+    context.self = context;
+    context.location = new URL(url);
+    if (isWorker) {
+      context.WorkerGlobalScope = class {};
+      context.postMessage = (data) => deliver({ data });
+    } else {
+      context.window = context;
+      context.Worker = class {
+        constructor(workerUrl) {
+          this.ready = makeContext(String(workerUrl), true, (event) => this.onmessage?.(event))
+            .then(async (workerContext) => {
+              const code = await readFile(resolveFile(workerUrl), "utf8");
+              if (/^import\s/m.test(code)) await workerContext.loadModule(String(workerUrl));
+              else vm.runInContext(code, workerContext);
+              return workerContext;
+            });
+          this.ready.catch((error) => this.onerror?.({ message: error.message }));
+        }
+        postMessage(data) {
+          this.ready.then((workerContext) => workerContext.onmessage({ data })).catch(() => {});
+        }
+        terminate() {}
+      };
+    }
+    const modules = new Map();
+    async function getModule(moduleUrl) {
+      if (!modules.has(moduleUrl)) modules.set(moduleUrl, (async () => {
+        const mod = new vm.SourceTextModule(await readFile(resolveFile(moduleUrl), "utf8"), {
+          context, identifier: moduleUrl,
+          initializeImportMeta(meta) { meta.url = moduleUrl; },
+          importModuleDynamically: async (specifier, referrer) => {
+            assert(/^(\.|https?:)/.test(specifier), `unresolved import: ${specifier}`);
+            const child = await getModule(new URL(specifier, referrer.identifier).href);
+            await child.evaluate();
+            return child;
+          },
+        });
+        await mod.link((specifier, referrer) => {
+          assert(/^(\.|https?:)/.test(specifier), `unresolved import: ${specifier}`);
+          return getModule(new URL(specifier, referrer.identifier).href);
+        });
+        return mod;
+      })());
+      return modules.get(moduleUrl);
+    }
+    context.loadModule = async (moduleUrl) => { const mod = await getModule(moduleUrl); await mod.evaluate(); return mod.namespace; };
+    return context;
+  };
+
+  const context = await makeContext(entryUrl);
+  const [washiMod, highsMod, highsInlineMod, pumpkinMod, pumpkinInlineMod] = await Promise.all([
+    context.loadModule(entryUrl),
+    context.loadModule(`${origin}${base}solvers/highs.js`),
+    context.loadModule(`${origin}${base}solvers/highs-wasm-inline.js`),
+    context.loadModule(`${origin}${base}solvers/pumpkin.js`),
+    context.loadModule(`${origin}${base}solvers/pumpkin-wasm-inline.js`),
+  ]);
+
+  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  highsMod.setHighsWasmBinary(decodeB64(highsInlineMod.default));
+  pumpkinMod.setPumpkinWasmBinary(decodeB64(pumpkinInlineMod.default));
+
+  for (const useWorker of [false, true]) {
+    const m = new washiMod.Model("VmInlineHighs", { sense: "Maximize" });
+    const x = m.integer("x", { lb: 0 });
+    const y = m.integer("y", { lb: 0 });
+    m.objective(washiMod.maximize(washiMod.expr`30 * ${x} + 50 * ${y}`));
+    m.constraint(washiMod.expr`${x} + 2 * ${y} <= 40`);
+    m.constraint(washiMod.expr`2 * ${x} + ${y} <= 50`);
+    const status = await timeout(m.solve({ useWorker }));
+    assert.equal(status, "Optimal");
+    assert.equal(m.objectiveValue, 1100);
+    assert.equal(x.value, 20);
+    assert.equal(y.value, 10);
+
+    const pOpt = new washiMod.Model("VmInlinePumpkin", { solver: "pumpkin" });
+    const px = pOpt.integer("px", { lb: 0, ub: 10 });
+    pOpt.constraint(washiMod.expr`${px} <= 6`);
+    pOpt.objective(washiMod.maximize(washiMod.expr`10 * ${px}`));
+    assert.equal(await timeout(pOpt.solve({ useWorker })), "Optimal");
+    assert.equal(pOpt.objectiveValue, 60);
+    assert.equal(px.value, 6);
+
+    const pChk = new washiMod.Model("VmInlinePumpkinCheck", { solver: "pumpkin" });
+    const pa = pChk.bool("pa");
+    pChk.constraint(pa, "must_pa");
+    pChk.constraint(pa.not(), "forbid_pa");
+    const chkRes = await timeout(pChk.check({ useWorker }));
+    assert.equal(chkRes.status, "Unsat");
+    assert(chkRes.unsatCore?.includes("must_pa") && chkRes.unsatCore?.includes("forbid_pa"));
+  }
+
+  assert.equal(fetchCalls, 0, `Expected zero fetch() calls in inline binary mode, got ${fetchCalls}`);
+  console.log("PASS fetch-free VM: HiGHS & Pumpkin inline entry points solve & check in main-thread and worker mode with zero fetch()");
+}
+
 let failed = false;
 try {
   const pack = JSON.parse(npm(["pack", "--ignore-scripts", "--json", "--pack-destination", fixture], process.cwd()))[0];
@@ -563,6 +715,7 @@ try {
   await runtime(path.join(packageRoot, "dist/browser"), "washi.min.js", false, "/");
 
   await testZ3WorkerErrorAndRecovery(path.join(packageRoot, "dist/browser"));
+  await testInlineWasmAndFetchFreeVm(packageRoot);
 
   if (process.env.RUN_DISTRIBUTION_BROWSER === "1") {
     const { chromium } = await import("playwright");
@@ -994,6 +1147,110 @@ try {
       console.log("PASS Chromium: Z3 solves SMT check under Cross-Origin-Isolation");
 
       await checkBrowserRegressions({ browser, serve, fixture, browserRoot: path.join(packageRoot, "dist/browser") });
+
+      // Test real Chromium strict CSP (script-src CDN + 'wasm-unsafe-eval', worker-src blob:, connect-src 'none')
+      const cspHtml = `<!doctype html><html><body><script type="module">
+        window.__cspViolations = [];
+        document.addEventListener("securitypolicyviolation", (ev) => {
+          window.__cspViolations.push({
+            effectiveDirective: ev.effectiveDirective,
+            blockedURI: ev.blockedURI,
+          });
+        });
+        window.runStrictCspInline = async () => {
+          const base = "${cdn}/factory/";
+          const [washi, highs, highsInline, pumpkin, pumpkinInline] = await Promise.all([
+            import(base + "washi.js"),
+            import(base + "solvers/highs.js"),
+            import(base + "solvers/highs-wasm-inline.js"),
+            import(base + "solvers/pumpkin.js"),
+            import(base + "solvers/pumpkin-wasm-inline.js"),
+          ]);
+          const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          highs.setHighsWasmBinary(decodeB64(highsInline.default));
+          pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinInline.default));
+
+          const results = [];
+          for (const useWorker of [false, true]) {
+            const mh = new washi.Model("CspHighs");
+            const x = mh.integer("x", { lb: 0 });
+            const y = mh.integer("y", { lb: 0 });
+            mh.objective(washi.maximize(washi.expr\`30 * \${x} + 50 * \${y}\`));
+            mh.constraint(washi.expr\`\${x} + 2 * \${y} <= 40\`);
+            mh.constraint(washi.expr\`2 * \${x} + \${y} <= 50\`);
+            const hStatus = await mh.solve({ useWorker });
+
+            const mp = new washi.Model("CspPumpkin", { solver: "pumpkin" });
+            const px = mp.integer("px", { lb: 0, ub: 10 });
+            mp.constraint(washi.expr\`\${px} <= 6\`);
+            mp.objective(washi.maximize(washi.expr\`10 * \${px}\`));
+            const pStatus = await mp.solve({ useWorker });
+
+            const mc = new washi.Model("CspPumpkinCheck", { solver: "pumpkin" });
+            const a = mc.bool("a");
+            mc.constraint(a, "must_a");
+            mc.constraint(a.not(), "forbid_a");
+            const pChk = await mc.check({ useWorker });
+
+            results.push({
+              useWorker,
+              hStatus,
+              hObj: mh.objectiveValue,
+              hx: x.value,
+              hy: y.value,
+              pStatus,
+              pObj: mp.objectiveValue,
+              px: px.value,
+              pCheckStatus: pChk.status,
+              pUnsatCore: pChk.unsatCore,
+            });
+          }
+          return results;
+        };
+      </script></body></html>`;
+      const cspServer = createServer((_req, res) => {
+        res.setHeader(
+          "Content-Security-Policy",
+          `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`
+        );
+        res.setHeader("Content-Type", "text/html");
+        res.end(cspHtml);
+      });
+      await new Promise((resolve) => cspServer.listen(0, "127.0.0.1", resolve));
+      servers.push(cspServer);
+      const cspSite = `http://127.0.0.1:${cspServer.address().port}`;
+
+      const cspCtx = await browser.newContext();
+      const cspPage = await cspCtx.newPage();
+      const cspPageErrors = [];
+      const cspWasmRequests = [];
+      cspPage.on("pageerror", (err) => cspPageErrors.push(err.message));
+      cspPage.on("request", (req) => {
+        if (req.url().endsWith(".wasm")) {
+          cspWasmRequests.push(req.url());
+        }
+      });
+      await cspPage.goto(`${cspSite}/index.html`);
+      await cspPage.waitForFunction(() => typeof window.runStrictCspInline === "function");
+      const cspOutcomes = await timeout(cspPage.evaluate(() => window.runStrictCspInline()), 30_000);
+      const cspViolations = await cspPage.evaluate(() => window.__cspViolations);
+      assert.equal(cspOutcomes.length, 2);
+      for (const r of cspOutcomes) {
+        assert.equal(r.hStatus, "Optimal");
+        assert.equal(r.hObj, 1100);
+        assert.equal(r.hx, 20);
+        assert.equal(r.hy, 10);
+        assert.equal(r.pStatus, "Optimal");
+        assert.equal(r.pObj, 60);
+        assert.equal(r.px, 6);
+        assert.equal(r.pCheckStatus, "Unsat");
+        assert(r.pUnsatCore?.includes("must_a") && r.pUnsatCore?.includes("forbid_a"));
+      }
+      assert.deepEqual(cspWasmRequests, [], `Unexpected .wasm network requests under connect-src 'none': ${JSON.stringify(cspWasmRequests)}`);
+      assert.deepEqual(cspViolations, [], `Unexpected CSP violations: ${JSON.stringify(cspViolations)}`);
+      assert.deepEqual(cspPageErrors, [], `Unexpected page errors under strict CSP: ${JSON.stringify(cspPageErrors)}`);
+      await cspCtx.close();
+      console.log("PASS Chromium strict CSP: HiGHS & Pumpkin inline entry points solve & check under connect-src 'none' (main-thread and worker)");
 
     } finally {
       await browser.close();

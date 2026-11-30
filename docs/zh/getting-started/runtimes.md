@@ -281,6 +281,42 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 | `worker-src` | `'self' blob:` | 允许默认 Web Worker 与 CDN `Blob` Worker 引导。 |
 | `worker-src`（禁用 `blob:` 时） | 仅 `'self'` | 从同源托管 `solvers/highs-worker.js` / `solvers/pumpkin-worker.js`，或传入 `{ useWorker: false }`。 |
 
-### 3. 开启跨源隔离（仅限使用 Z3 时）
+### 3. 禁用 `fetch()` 的严格 CSP 环境（`connect-src 'none'`） {#csp-fetch-free}
+
+部分单文件 HTML 托管环境（例如已发布的 Claude.ai Artifact）允许从 CDN 执行 `<script type="module">` / `import()`（`script-src`），但会通过 `connect-src 'none'` 拦截 `fetch()`。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因为尝试 `fetch()` `.wasm` 文件而启动失败。
+
+此时可引入独立提供的 base64 内联入口（`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline` 与 `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`），并将解码后的字节传给 `setHighsWasmBinary()` / `setPumpkinWasmBinary()`。默认加载器不会引用这些内联模块，因此常规打包工具与 Node.js 用户不会承担额外体积：
+
+```html
+<script type="module">
+  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
+
+  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
+    await Promise.all([
+      import(base + "washi.js"),
+      import(base + "solvers/highs.js"),
+      import(base + "solvers/highs-wasm-inline.js"),
+      import(base + "solvers/pumpkin.js"),
+      import(base + "solvers/pumpkin-wasm-inline.js"),
+    ]);
+
+  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  highs.setHighsWasmBinary(decodeB64(highsB64));
+  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+
+  const m = new Model("CspFreeExample");
+  const x = m.integer("x", { lb: 0 });
+  const y = m.integer("y", { lb: 0 });
+  m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+  m.constraint(expr`${x} + 2 * ${y} <= 40`);
+  m.constraint(expr`2 * ${x} + ${y} <= 50`);
+  await m.solve(); // 在主线程和 Web Worker 模式下均可无需 fetch() 完成求解
+</script>
+```
+
+- **Web Worker 模式**：WaSHI 会在每个 Worker 实例启动时通过 `postMessage` 传递一次已配置的二进制字节，因此 Worker 内也不会调用 `fetch()`。若 `worker-src` 禁止 `blob:` 或禁止从 CDN 加载 Worker 脚本，请传入 `{ useWorker: false }`。
+- **GLPK 与 Z3**：**GLPK**（`solvers/glpk.js`）已内置 WASM，无需 `fetch()`。**Z3** 依赖 `SharedArrayBuffer` 与跨源隔离响应头（见下文）。
+
+### 4. 开启跨源隔离（仅限使用 Z3 时）
 
 HiGHS、Pumpkin 与 GLPK 在普通浏览器上下文中即可运行，无需隔离响应头。Z3 使用基于 `SharedArrayBuffer` 的多线程机制，因此浏览器要求**安全上下文**（`https://` 或 `http://localhost`）。同时还需配置 `Cross-Origin-Opener-Policy` 与 `Cross-Origin-Embedder-Policy` 响应头（`COOP`/`COEP`），详见[跨源隔离配置指南](./cross-origin.md)。

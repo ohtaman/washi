@@ -281,6 +281,42 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 | `worker-src` | `'self' blob:` | 標準の Web Worker と CDN `Blob` ブートストラップを許可する。 |
 | `worker-src`（`blob:` 禁止時） | `'self'` のみ | `solvers/highs-worker.js`・`solvers/pumpkin-worker.js` を同一オリジンから配信するか、`{ useWorker: false }` を指定する。 |
 
-### 3. Cross-Origin Isolation を有効化する（Z3 利用時のみ）
+### 3. `fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`） {#csp-fetch-free}
+
+公開された Claude.ai Artifact など一部の単一 HTML ホスティング環境では、CDN からの `<script type="module">` / `import()`（`script-src`）は許可される一方、`fetch()` が `connect-src 'none'` によってブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します。
+
+この場合は、別エントリーポイントとして提供されている base64 インラインモジュール（`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline`、および `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`）をインポートし、`setHighsWasmBinary()` / `setPumpkinWasmBinary()` に渡してください。デフォルトローダーはこれらを参照しないため、通常のバンドラーや Node.js 利用者のバンドルサイズは増えません：
+
+```html
+<script type="module">
+  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
+
+  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
+    await Promise.all([
+      import(base + "washi.js"),
+      import(base + "solvers/highs.js"),
+      import(base + "solvers/highs-wasm-inline.js"),
+      import(base + "solvers/pumpkin.js"),
+      import(base + "solvers/pumpkin-wasm-inline.js"),
+    ]);
+
+  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  highs.setHighsWasmBinary(decodeB64(highsB64));
+  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+
+  const m = new Model("CspFreeExample");
+  const x = m.integer("x", { lb: 0 });
+  const y = m.integer("y", { lb: 0 });
+  m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+  m.constraint(expr`${x} + 2 * ${y} <= 40`);
+  m.constraint(expr`2 * ${x} + ${y} <= 50`);
+  await m.solve(); // メインスレッドでも Web Worker でも fetch() なしで求解可能
+</script>
+```
+
+- **Web Worker モードの動作**: 設定されたバイナリは Worker インスタンスごとに 1 回だけ `postMessage` で渡されるため、Worker 側でも `fetch()` は発生しません。`worker-src` で `blob:` や CDN からの Worker 読み込みが禁止されている場合は `{ useWorker: false }` を指定してください。
+- **GLPK と Z3**: **GLPK**（`solvers/glpk.js`）はすでに WASM を内蔵しており `fetch()` 不要で動作します。**Z3** は `SharedArrayBuffer` と Cross-Origin Isolation ヘッダー（次項）が必要です。
+
+### 4. Cross-Origin Isolation を有効化する（Z3 利用時のみ）
 
 HiGHS・Pumpkin・GLPK は通常のブラウザ環境で Cross-Origin Isolation ヘッダーなしに動作します。Z3 は `SharedArrayBuffer` を用いたマルチスレッド実行を行うため、**セキュアコンテキスト**（`https://` または `http://localhost`）が必要です。あわせて `Cross-Origin-Opener-Policy` と `Cross-Origin-Embedder-Policy` ヘッダー（`COOP`/`COEP`）も設定してください。詳細は [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。

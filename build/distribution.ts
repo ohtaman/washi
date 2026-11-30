@@ -104,13 +104,7 @@ export function solverPackageAssets(): Plugin {
           '      if (existsSync(candidate)) wasmPath = candidate;\n' +
           '    } catch {}\n' +
           '    const locateFile = (file, dir) => options.locateFile ? options.locateFile(file, dir) : (file.endsWith(".wasm") && wasmPath ? wasmPath : (dir || "") + file);\n' +
-          '    const instantiateWasm = options.wasmBinary\n' +
-          '      ? (imports, successCallback) => {\n' +
-          '          WebAssembly.instantiate(options.wasmBinary, imports).then((res) => successCallback("instance" in res ? res.instance : res));\n' +
-          '          return {};\n' +
-          '        }\n' +
-          '      : options.instantiateWasm;\n' +
-          '    const module = await createHiGHS({ ...options, locateFile, ...(instantiateWasm ? { instantiateWasm } : {}) });\n' +
+          '    const module = await createHiGHS({ ...options, locateFile });\n' +
           '    return new Highs(module);\n' +
           '  };\n' +
           '}\n',
@@ -306,12 +300,24 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
     },
     generateBundle() {
       if (target === "highs" && format === "es") {
-        this.emitFile({ type: "asset", fileName: "highs.wasm", source: wasm() });
+        const highsWasmBytes = wasm();
+        this.emitFile({ type: "asset", fileName: "highs.wasm", source: highsWasmBytes });
         this.emitFile({ type: "asset", fileName: "highs.wasm.LICENSE", source: license() });
+        this.emitFile({
+          type: "asset",
+          fileName: "highs-wasm-inline.js",
+          source: `export default ${JSON.stringify(highsWasmBytes.toString("base64"))};\n`,
+        });
       }
       if (target === "pumpkin" && format === "es") {
-        this.emitFile({ type: "asset", fileName: "pumpkin.wasm", source: pumpkinWasm() });
+        const pumpkinWasmBytes = pumpkinWasm();
+        this.emitFile({ type: "asset", fileName: "pumpkin.wasm", source: pumpkinWasmBytes });
         this.emitFile({ type: "asset", fileName: "pumpkin.wasm.LICENSE", source: pumpkinLicense() });
+        this.emitFile({
+          type: "asset",
+          fileName: "pumpkin-wasm-inline.js",
+          source: `export default ${JSON.stringify(pumpkinWasmBytes.toString("base64"))};\n`,
+        });
       }
       if (target === "z3" && format === "es") {
         this.emitFile({ type: "asset", fileName: "solvers/z3-built.js", source: z3Js() });

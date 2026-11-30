@@ -217,6 +217,9 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
 ```
 
+> [!TIP]
+> **厳格な CSP による単一 HTML 環境（`connect-src 'none'`）**: CDN からの ES モジュール `import()`（`script-src`）は許可される一方、`.wasm` の `fetch()` がブロックされる環境では、別のインライン base64 エントリーポイント（`solvers/highs-wasm-inline.js` / `solvers/pumpkin-wasm-inline.js`）を読み込み、デコードしたバイト列を `setHighsWasmBinary()` / `setPumpkinWasmBinary()` に渡してください。詳細は[実行環境とデプロイガイド](https://washi.ohtaman.dev/ja/getting-started/runtimes#csp-fetch-free)を参照してください。
+
 > [!NOTE]
 > **ブラウザでの Z3 利用**: Z3 の WebAssembly は `SharedArrayBuffer` を使用するため、**Secure Context**（`HTTPS` または `localhost`）と Cross-Origin Isolation ヘッダー（`Cross-Origin-Opener-Policy: same-origin` および `Cross-Origin-Embedder-Policy: require-corp`）が必要です。詳細は [Cross-Origin Isolation 設定](https://washi.ohtaman.dev/ja/getting-started/cross-origin) および [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md) を参照してください。**HiGHS**・**Pumpkin**・**GLPK** はこれらのヘッダーなしで動作します。
 

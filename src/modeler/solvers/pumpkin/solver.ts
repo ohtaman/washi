@@ -14,7 +14,7 @@ import type {
   SolverOptions,
   SolverResult,
 } from "../types.js";
-import { getPumpkinWasmUrl, loadPumpkinRuntime, shouldUseWorker } from "./loader.js";
+import { loadPumpkinRuntime, shouldUseWorker } from "./loader.js";
 import {
   getSharedPumpkinWorkerClient,
   type PumpkinCheckResponsePayload,
@@ -816,7 +816,7 @@ function validatePumpkinOptions(options: SolverOptions & Record<string, any> = {
   }
 }
 
-function resolveEffectiveWasmUrl(options: SolverOptions): string | null {
+function resolveOverrideWasmUrl(options: SolverOptions): string | null | undefined {
   if (options.wasmUrl !== undefined && options.wasmUrl !== null && typeof options.wasmUrl !== "string") {
     throw new Error(
       `Invalid pumpkin.wasm URL: expected string or null, got ${typeof options.wasmUrl}.`
@@ -827,10 +827,7 @@ function resolveEffectiveWasmUrl(options: SolverOptions): string | null {
       'Invalid pumpkin.wasm URL: expected non-empty string or null (received empty string "").'
     );
   }
-  if (options.wasmUrl !== undefined) {
-    return options.wasmUrl;
-  }
-  return getPumpkinWasmUrl();
+  return options.wasmUrl;
 }
 
 /**
@@ -866,7 +863,7 @@ export class PumpkinSolver implements Solver {
   ): Promise<SolverCheckResult> {
     const mergedOptions: SolverOptions = { ...this.options, ...options };
     validatePumpkinOptions(mergedOptions);
-    const effectiveWasmUrl = resolveEffectiveWasmUrl(mergedOptions);
+    const overrideWasmUrl = resolveOverrideWasmUrl(mergedOptions);
     const timeLimitMs = validateTimeLimitMs(mergedOptions.timeLimit);
     const common = serializeCommonModel(modelData);
 
@@ -903,11 +900,11 @@ export class PumpkinSolver implements Solver {
     if (useWorker) {
       const client = getSharedPumpkinWorkerClient();
       payload = await client.check(
-        { requestJson, wasmUrl: effectiveWasmUrl },
+        { requestJson, wasmUrl: overrideWasmUrl },
         { signal: mergedOptions.signal }
       );
     } else {
-      const runtime = await loadPumpkinRuntime(effectiveWasmUrl);
+      const runtime = await loadPumpkinRuntime(overrideWasmUrl);
       if (mergedOptions.signal?.aborted) {
         return {
           status: "Unknown",
@@ -959,7 +956,7 @@ export class PumpkinSolver implements Solver {
     const mergedOptions: SolverOptions = { ...this.options, ...options };
     validatePumpkinOptions(mergedOptions);
 
-    const effectiveWasmUrl = resolveEffectiveWasmUrl(mergedOptions);
+    const overrideWasmUrl = resolveOverrideWasmUrl(mergedOptions);
     const timeLimitMs = validateTimeLimitMs(mergedOptions.timeLimit);
     const sense = normalizeSense(modelData.sense);
     const common = serializeCommonModel(modelData);
@@ -1035,14 +1032,14 @@ export class PumpkinSolver implements Solver {
     if (useWorker) {
       const client = getSharedPumpkinWorkerClient();
       payload = await client.solve(
-        { requestJson, wasmUrl: effectiveWasmUrl },
+        { requestJson, wasmUrl: overrideWasmUrl },
         {
           signal: mergedOptions.signal,
           onProgress: trackedOnProgress,
         }
       );
     } else {
-      const runtime = await loadPumpkinRuntime(effectiveWasmUrl);
+      const runtime = await loadPumpkinRuntime(overrideWasmUrl);
       if (mergedOptions.signal?.aborted) {
         return {
           status: "Unknown",

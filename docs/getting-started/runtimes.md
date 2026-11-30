@@ -281,6 +281,42 @@ Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a comp
 | `worker-src` | `'self' blob:` | Allows default Web Workers and CDN `Blob` worker bootstraps. |
 | `worker-src` (if `blob:` is disallowed) | `'self'` only | Serve `solvers/highs-worker.js` / `solvers/pumpkin-worker.js` from `'self'`, or pass `{ useWorker: false }`. |
 
-### 3. Enable Cross-Origin Isolation (Z3 Only)
+### 3. CSP-Restricted Pages Without `fetch()` (`connect-src 'none'`) {#csp-fetch-free}
+
+Some hosted single-file HTML environments (such as published Claude.ai artifacts) allow `<script type="module">` / `import()` from a CDN (`script-src`) while blocking `fetch()` via `connect-src 'none'`. In that environment, default HiGHS and Pumpkin initialization fails because they fetch `.wasm` files.
+
+Use the separate inline base64 entry points (`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline` and `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`) together with `setHighsWasmBinary()` and `setPumpkinWasmBinary()`. Default loaders never reference these inline modules, so standard bundler and Node.js users pay zero extra bundle size:
+
+```html
+<script type="module">
+  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
+
+  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
+    await Promise.all([
+      import(base + "washi.js"),
+      import(base + "solvers/highs.js"),
+      import(base + "solvers/highs-wasm-inline.js"),
+      import(base + "solvers/pumpkin.js"),
+      import(base + "solvers/pumpkin-wasm-inline.js"),
+    ]);
+
+  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  highs.setHighsWasmBinary(decodeB64(highsB64));
+  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+
+  const m = new Model("CspFreeExample");
+  const x = m.integer("x", { lb: 0 });
+  const y = m.integer("y", { lb: 0 });
+  m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+  m.constraint(expr`${x} + 2 * ${y} <= 40`);
+  m.constraint(expr`2 * ${x} + ${y} <= 50`);
+  await m.solve(); // Works in both main-thread and Web Worker mode without fetch()
+</script>
+```
+
+- **Web Worker mode**: WaSHI transfers the configured bytes via `postMessage` once per Worker instance so Worker startup does not call `fetch()`. If `worker-src` blocks `blob:` or CDN worker scripts, pass `{ useWorker: false }`.
+- **GLPK & Z3**: **GLPK** (`solvers/glpk.js`) already embeds its WASM inline without `fetch()`. **Z3** requires `SharedArrayBuffer` and Cross-Origin Isolation headers (below).
+
+### 4. Enable Cross-Origin Isolation (Z3 Only)
 
 HiGHS, Pumpkin, and GLPK run in standard browser contexts without isolation headers. Z3 uses `SharedArrayBuffer` multithreading, so browsers require a **Secure Context** (`https://` or `http://localhost`). You must also serve `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers (`COOP`/`COEP`); see the [Cross-Origin Isolation Guide](./cross-origin.md).
