@@ -26,7 +26,8 @@ Select the solver engine and execution method that match the problem class:
   - **HiGHS** and **Pumpkin** load bundled `.wasm` and Worker assets relative to the bundle (no external CDN fallback; `useWorker: false` by default on opaque origins such as `file://`).
   - **HiGHS**, **Pumpkin**, and **GLPK** all run without `COOP`/`COEP` headers (**GLPK** is an optional peer dependency that rejects `useWorker: true`).
   - **Z3** uses `SharedArrayBuffer` pthreads and requires `window.isSecureContext === true` and `window.crossOriginIsolated === true` (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`).
-  - **Single-file / CSP-restricted pages (blocked `fetch()`)**: Environments such as published Claude.ai artifacts or restricted HTML previews allow CDN scripts (`script-src`) while blocking `fetch()` (`connect-src 'none'`). Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable in both ESM and classic `<script>`) before the first `solve()` / `check()` call (see Recipe 5 below).
+  - **Single-file / CSP-restricted pages (blocked `fetch()`)**: Environments such as published Claude.ai artifacts or restricted HTML previews allow CDN scripts (`script-src`) while blocking `fetch()` (`connect-src 'none'`). Load the zero-build self-registering CDN inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable in both ESM and classic `<script>`) before the first `solve()` / `check()` call (see Recipe 5 below).
+  - **Single-file offline HTML + npm packages (`file://`)**: To bundle `@ohtaman/washi` (HiGHS and/or Pumpkin) alongside arbitrary third-party npm packages (React, Chart.js, KaTeX, Tailwind) into one zero-network, double-clickable offline `file://` HTML file using Vite + `vite-plugin-singlefile` + gzipped WASM, follow the **`washi-single-html`** skill (`skills/washi-single-html/SKILL.md`).
 
 ---
 
