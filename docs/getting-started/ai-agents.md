@@ -112,6 +112,8 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 </script>
 ```
 
+> **Single-file offline HTML (`file://` with npm packages)**: Use the CDN `*-inline.js` packs above for zero-build hosted CSP sandboxes (`connect-src 'none'`, such as published Claude.ai artifacts or restricted HTML previews). When building a zero-network, double-clickable offline `file://` HTML app that bundles `@ohtaman/washi` (HiGHS / Pumpkin) together with third-party npm packages (React, KaTeX, Chart.js, Tailwind) via Vite + `vite-plugin-singlefile` and gzipped WASM, follow the **`washi-single-html`** skill (`skills/washi-single-html/SKILL.md`).
+
 #### Browser Security & Cross-Origin Isolation
 
 - **HiGHS, Pumpkin, and GLPK**: Run in standard browser contexts without `SharedArrayBuffer` or isolation headers.

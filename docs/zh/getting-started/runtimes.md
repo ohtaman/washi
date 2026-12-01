@@ -254,6 +254,7 @@ export default function OptimizerComponent() {
 | **CDN 脚本** | 从 HTTPS CDN 加载的 `washi.min.js` 已同时包含 HiGHS 与 Pumpkin，双击本地 `.html` 文件（`file://`）即可直接运行，无需本地服务器。 |
 | **不透明源（`window.origin === "null"`）** | 在 `file://` 页面或未设置 `allow-same-origin` 的沙箱 `<iframe>` 下，未指定 `useWorker` 时 WaSHI 会自动在主线程运行 HiGHS 与 Pumpkin。 |
 | **自托管 `.wasm` 与 Z3** | 浏览器会拦截 `file://` 下本地 `.wasm` 的 `fetch()` 请求，因此需通过 `http://` 或 `https://` 托管。使用 Z3 还需满足下文的跨源隔离要求。 |
+| **单文件离线 HTML + npm 库（`washi-single-html`）** | 如需将 `@ohtaman/washi`（HiGHS 与 Pumpkin）及第三方 npm 库打包为可直接在 `file://` 运行、零网络请求的单个 `index.html`，请参考 **`washi-single-html`** 技能（`skills/washi-single-html/SKILL.md`）。 |
 
 ---
 

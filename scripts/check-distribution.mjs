@@ -643,6 +643,15 @@ try {
   const shippedAgentSkill = await readFile(path.join(packageRoot, "skills/washi/SKILL.md"), "utf8");
   assert(shippedAgentSkill.includes("name: washi"), "npm tarball missing Agent Skill frontmatter");
   assert(shippedAgentSkill.includes("# WaSHI Modeling & Verification Skill"), "npm tarball missing Agent Skill heading");
+  const shippedSingleHtmlSkill = await readFile(path.join(packageRoot, "skills/washi-single-html/SKILL.md"), "utf8");
+  assert(
+    shippedSingleHtmlSkill.includes("name: washi-single-html"),
+    "npm tarball missing single-html Agent Skill frontmatter",
+  );
+  assert(
+    shippedSingleHtmlSkill.includes("# WaSHI Single-File Offline HTML App Skill"),
+    "npm tarball missing single-html Agent Skill heading",
+  );
   const shippedLlmsTxt = await readFile(path.join(packageRoot, "llms.txt"), "utf8");
   assert(shippedLlmsTxt.includes("# WaSHI (@ohtaman/washi)"), "npm tarball missing llms.txt");
   assert(shippedLlmsTxt.includes("docs/getting-started/ai-agents.md"), "npm tarball llms.txt missing docs/getting-started/ai-agents.md link");

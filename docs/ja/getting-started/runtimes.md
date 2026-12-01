@@ -254,6 +254,7 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
 | **CDN スクリプト** | HTTPS CDN から読み込む `washi.min.js` には HiGHS と Pumpkin の両方が含まれており、ローカル `.html` ファイルをダブルクリックして `file://` で開くだけで、サーバーなしに動作します。 |
 | **不透明オリジン（`window.origin === "null"`）** | `file://` ページや `allow-same-origin` なしのサンドボックス `<iframe>` では、`useWorker` 未指定時に HiGHS と Pumpkin が自動的にメインスレッドで実行されます。 |
 | **セルフホスト `.wasm` と Z3** | ローカル `.wasm` をセルフホストする場合、`file://` では `fetch()` がブロックされるため `http://` または `https://` で配信する必要があります。Z3 には後述の Cross-Origin Isolation 要件も必要です。 |
+| **単一オフライン HTML + npm ライブラリ（`washi-single-html`）** | `@ohtaman/washi`（HiGHS・Pumpkin）とサードパーティ npm ライブラリを 1 つのゼロネットワーク `index.html`（`file://` 対応）にまとめる場合は、**`washi-single-html`** スキル（`skills/washi-single-html/SKILL.md`）を参照してください。 |
 
 ---
 
