@@ -163,7 +163,7 @@ const syncModel = new Model({ solver: new PumpkinSolver({ useWorker: false }) })
 
 If `pumpkin.wasm` fails to load or returns an HTML fallback page, WaSHI throws an error with the attempted URL instead of silently falling back to a CDN.
 
-For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), import `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline` (`solvers/pumpkin-wasm-inline.js`) and pass the decoded `Uint8Array`, `ArrayBuffer`, or compiled `WebAssembly.Module` to `setPumpkinWasmBinary(bytes)`—this works in both main-thread and Web Worker mode without `fetch()`. See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
+For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()`, `check()`, or `warmupPumpkin()` call—this works in both main-thread and Web Worker mode without `fetch()` (pass `{ useWorker: false }` if Workers/`blob:` are blocked). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
 
 ---
 

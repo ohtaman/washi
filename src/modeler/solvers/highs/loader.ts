@@ -1,4 +1,9 @@
 import type { SolveOptions, SolveProgressEvent } from "../../types.js";
+import {
+  latchDefaultWasmSource,
+  peekLatchedDefaultWasmSource,
+  type LatchedDefaultWasmSource,
+} from "../embedded-wasm.js";
 import { getBundledWasmUrl } from "./assets.js";
 import { loadNodeHighs } from "./node-runtime.js";
 import {
@@ -118,51 +123,9 @@ let cachedHighsPromise: Promise<HighsInstance> | null = null;
 let cachedWasmKey: string | null = null;
 let cachedHighsReadyKey: string | null = null;
 let customWasmUrl: string | null = null;
-let customWasmBinary: Uint8Array | null = null;
-let customWasmBinaryVersion = 0;
-
-function isUint8ArrayLike(value: unknown): value is Uint8Array {
-  return (
-    value instanceof Uint8Array ||
-    (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Uint8Array]")
-  );
-}
-
-function isArrayBufferLike(value: unknown): value is ArrayBuffer {
-  return (
-    value instanceof ArrayBuffer ||
-    Object.prototype.toString.call(value) === "[object ArrayBuffer]"
-  );
-}
-
-function normalizeHighsWasmBinary(binary: Uint8Array | ArrayBuffer | null): Uint8Array | null {
-  if (binary === null) {
-    return null;
-  }
-  let copy: Uint8Array;
-  if (isUint8ArrayLike(binary)) {
-    copy = new Uint8Array(binary.byteLength);
-    copy.set(new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength));
-  } else if (isArrayBufferLike(binary)) {
-    copy = new Uint8Array(binary.slice(0));
-  } else {
-    throw new Error(
-      `Invalid highs.wasm binary: expected Uint8Array, ArrayBuffer, or null, got ${typeof binary}.`
-    );
-  }
-  if (copy.byteLength < 8 || !isValidWasmHeader(copy)) {
-    throw new Error(
-      "[WaSHI] Invalid HiGHS WebAssembly binary: expected at least 8 bytes starting with \\0asm magic header."
-    );
-  }
-  return copy;
-}
 
 export function setHighsWasmUrl(url: string | null) {
   customWasmUrl = url;
-  if (url !== null) {
-    customWasmBinary = null;
-  }
   // Invalidate cache if wasm url changes before load
   cachedHighsPromise = null;
   cachedWasmKey = null;
@@ -171,31 +134,6 @@ export function setHighsWasmUrl(url: string | null) {
 
 export function getHighsWasmUrl(): string | null {
   return customWasmUrl;
-}
-
-/**
- * Configure raw `highs.wasm` bytes for fetch-free loading in CSP-restricted environments.
- * Pass `null` to clear the inline binary and restore URL/bundled WASM resolution.
- */
-export function setHighsWasmBinary(binary: Uint8Array | ArrayBuffer | null): void {
-  const normalized = normalizeHighsWasmBinary(binary);
-  if (normalized !== null) {
-    customWasmBinary = normalized;
-    customWasmUrl = null;
-    customWasmBinaryVersion++;
-  } else {
-    customWasmBinary = null;
-  }
-  cachedHighsPromise = null;
-  cachedWasmKey = null;
-  cachedHighsReadyKey = null;
-}
-
-/**
- * Returns the configured `highs.wasm` bytes if set, or `null` when using URL/bundled resolution.
- */
-export function getHighsWasmBinary(): Uint8Array | null {
-  return customWasmBinary;
 }
 
 /**
@@ -227,12 +165,15 @@ export async function resolveBrowserWasmUrl(explicitUrl?: string): Promise<strin
   return getBundledWasmUrl();
 }
 
-async function resolveHighsTarget(options: SolveOptions = {}): Promise<{
+async function computeHighsTarget(
+  options: SolveOptions,
+  defaultSource: LatchedDefaultWasmSource | null
+): Promise<{
   isNode: boolean;
   wasmUrl: string | null;
   wasmBinary: Uint8Array | null;
   key: string;
-}> {
+} | null> {
   const isNode = Boolean(
     typeof process !== "undefined" &&
       process.versions?.node &&
@@ -240,26 +181,33 @@ async function resolveHighsTarget(options: SolveOptions = {}): Promise<{
   );
   if (options.wasmUrl) {
     const wasmUrl = isNode ? null : await resolveBrowserWasmUrl(options.wasmUrl);
-    return { isNode, wasmUrl, wasmBinary: null, key: wasmUrl ?? "node" };
+    return { isNode, wasmUrl, wasmBinary: null, key: wasmUrl ? `url:${wasmUrl}` : "node" };
   }
-  if (customWasmBinary !== null) {
+  if (customWasmUrl) {
+    const wasmUrl = isNode ? null : await resolveBrowserWasmUrl();
+    return { isNode, wasmUrl, wasmBinary: null, key: wasmUrl ? `url:${wasmUrl}` : "node" };
+  }
+  if (defaultSource === null) {
+    return null;
+  }
+  if (defaultSource.kind === "embedded") {
     return {
       isNode,
       wasmUrl: null,
-      wasmBinary: customWasmBinary,
-      key: `binary:${customWasmBinaryVersion}`,
+      wasmBinary: defaultSource.bytes,
+      key: "__embedded__",
     };
   }
   const wasmUrl = isNode ? null : await resolveBrowserWasmUrl();
-  return { isNode, wasmUrl, wasmBinary: null, key: wasmUrl ?? "node" };
+  return { isNode, wasmUrl, wasmBinary: null, key: wasmUrl ? `url:${wasmUrl}` : "node" };
 }
 
 /**
  * Returns whether the HiGHS runtime for the resolved WASM target is already initialized.
  */
 export async function isHighsCached(options: SolveOptions = {}): Promise<boolean> {
-  const { key } = await resolveHighsTarget(options);
-  return cachedHighsReadyKey === key;
+  const target = await computeHighsTarget(options, peekLatchedDefaultWasmSource("highs"));
+  return target !== null && cachedHighsReadyKey === target.key;
 }
 
 /**
@@ -267,7 +215,11 @@ export async function isHighsCached(options: SolveOptions = {}): Promise<boolean
  * Works seamlessly in Node.js, Web Browsers, and Web Workers.
  */
 export async function getHighs(options: SolveOptions = {}): Promise<HighsInstance> {
-  const { isNode, wasmUrl, wasmBinary, key } = await resolveHighsTarget(options);
+  const target = await computeHighsTarget(options, latchDefaultWasmSource("highs"));
+  if (!target) {
+    throw new Error("[WaSHI] Failed to resolve HiGHS WASM target.");
+  }
+  const { isNode, wasmUrl, wasmBinary, key } = target;
   if (cachedHighsPromise && cachedWasmKey === key) {
     return cachedHighsPromise;
   }
@@ -283,7 +235,7 @@ export async function getHighs(options: SolveOptions = {}): Promise<HighsInstanc
 
     if (wasmBinary) {
       return await loadHighs({
-        wasmBinary,
+        wasmBinary: wasmBinary.slice(),
         locateFile: (file: string) => file,
       });
     }
@@ -316,7 +268,7 @@ export async function getHighs(options: SolveOptions = {}): Promise<HighsInstanc
       }
       const message = error instanceof Error ? error.message : String(error);
       const sourceDesc = wasmBinary
-        ? " from inline WASM binary"
+        ? " from embedded inline WASM"
         : wasmUrl
           ? ` from "${wasmUrl}"`
           : "";

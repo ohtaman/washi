@@ -283,26 +283,16 @@ Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a comp
 
 ### 3. CSP-Restricted Pages Without `fetch()` (`connect-src 'none'`) {#csp-fetch-free}
 
-Some hosted single-file HTML environments (such as published Claude.ai artifacts) allow `<script type="module">` / `import()` from a CDN (`script-src`) while blocking `fetch()` via `connect-src 'none'`. In that environment, default HiGHS and Pumpkin initialization fails because they fetch `.wasm` files.
+Some hosted single-file HTML environments (such as published Claude.ai artifacts or restricted HTML previews) allow scripts from a CDN (`script-src`) while blocking `fetch()` via `connect-src 'none'`. In that environment, default HiGHS and Pumpkin initialization fails because they fetch `.wasm` files.
 
-Use the separate inline base64 entry points (`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline` and `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`) together with `setHighsWasmBinary()` and `setPumpkinWasmBinary()`. Default loaders never reference these inline modules, so standard bundler and Node.js users pay zero extra bundle size:
+Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setter calls are required. Each inline pack contains no `import` or `export` statements, so the exact same file works in both ESM and classic `<script>` mode, and default loaders never reference it:
 
 ```html
+<!-- Option A: ESM (<script type="module">) -->
 <script type="module">
-  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
-
-  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
-    await Promise.all([
-      import(base + "washi.js"),
-      import(base + "solvers/highs.js"),
-      import(base + "solvers/highs-wasm-inline.js"),
-      import(base + "solvers/pumpkin.js"),
-      import(base + "solvers/pumpkin-wasm-inline.js"),
-    ]);
-
-  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  highs.setHighsWasmBinary(decodeB64(highsB64));
-  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -310,11 +300,29 @@ Use the separate inline base64 entry points (`solvers/highs-wasm-inline.js` / `@
   m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
   m.constraint(expr`${x} + 2 * ${y} <= 40`);
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
-  await m.solve(); // Works in both main-thread and Web Worker mode without fetch()
+  await m.solve(); // Works in main-thread and Web Worker mode without fetch()
+</script>
+
+<!-- Option B: Classic <script> (works even with worker-src 'none' when useWorker: false) -->
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script>
+  (async () => {
+    const { Model, expr, maximize } = Washi;
+    const m = new Model("CspFreeClassic");
+    const x = m.integer("x", { lb: 0 });
+    const y = m.integer("y", { lb: 0 });
+    m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+    m.constraint(expr`${x} + 2 * ${y} <= 40`);
+    m.constraint(expr`2 * ${x} + ${y} <= 50`);
+    await m.solve({ useWorker: false }); // Zero fetch(), zero Blob URLs, zero Workers
+  })();
 </script>
 ```
 
-- **Web Worker mode**: WaSHI transfers the configured bytes via `postMessage` once per Worker instance so Worker startup does not call `fetch()`. If `worker-src` blocks `blob:` or CDN worker scripts, pass `{ useWorker: false }`.
+- **Initialization semantics**: Load `*-inline.js` before the first solver initialization (`solve()`, `check()`, or `warmup*()`). Load order between core (`washi.js` / `washi.min.js`) and `*-inline.js` does not matter before first initialization. Once a solver's default WASM source is selected on first initialization, WaSHI latches it and ignores late pack registration so main-thread and Worker behavior stay consistent.
+- **Web Worker mode**: When `useWorker: true`, WaSHI transfers the embedded bytes once per Worker instance via `postMessage` so Worker startup does not call `fetch()`. If `worker-src` blocks `blob:` or Workers, pass `{ useWorker: false }`.
 - **GLPK & Z3**: **GLPK** (`solvers/glpk.js`) already embeds its WASM inline without `fetch()`. **Z3** requires `SharedArrayBuffer` and Cross-Origin Isolation headers (below).
 
 ### 4. Enable Cross-Origin Isolation (Z3 Only)

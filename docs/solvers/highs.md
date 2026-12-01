@@ -176,7 +176,7 @@ const syncModel = new Model({
 
 If `highs.wasm` fails to load or returns an HTML error page, WaSHI throws an error with the attempted URL instead of silently falling back to an external CDN.
 
-For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), import the separate inline entry point (`@ohtaman/washi/browser/solvers/highs-wasm-inline` / `solvers/highs-wasm-inline.js`) and pass the decoded `Uint8Array` or `ArrayBuffer` to `setHighsWasmBinary(bytes)`—this works in both main-thread and Web Worker mode without `fetch()`. See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
+For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()` or `warmupHighs()` call—this works in both main-thread and Web Worker mode without `fetch()` (pass `{ useWorker: false }` if Workers/`blob:` are blocked). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
 
 ---
 

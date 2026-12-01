@@ -1,11 +1,12 @@
-import { loadPumpkinRuntime, setPumpkinWasmBinary, type PumpkinWasmBinary } from "./loader.js";
+import { bindWorkerEmbeddedWasm } from "../embedded-wasm.js";
+import { loadPumpkinRuntime } from "./loader.js";
 
 export interface PumpkinWorkerRequest {
   id: number;
   type: "check" | "solve";
   requestJson: string;
   wasmUrl?: string | null;
-  wasmBinary?: PumpkinWasmBinary | null;
+  embeddedWasmBinary?: Uint8Array;
 }
 
 const workerScope = globalThis as unknown as {
@@ -14,10 +15,10 @@ const workerScope = globalThis as unknown as {
 };
 
 workerScope.onmessage = async (event: MessageEvent<PumpkinWorkerRequest>) => {
-  const { id, type, requestJson, wasmUrl, wasmBinary } = event.data;
+  const { id, type, requestJson, wasmUrl, embeddedWasmBinary } = event.data;
   try {
-    if (wasmBinary !== undefined) {
-      setPumpkinWasmBinary(wasmBinary);
+    if (embeddedWasmBinary !== undefined) {
+      bindWorkerEmbeddedWasm("pumpkin", embeddedWasmBinary);
     }
     const runtime = await loadPumpkinRuntime(wasmUrl);
     const startMs = performance.now();

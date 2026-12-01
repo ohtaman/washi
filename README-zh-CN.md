@@ -218,7 +218,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **受严格 CSP 限制的单文件页面（`connect-src 'none'`）**：若宿主环境允许从 CDN 执行 ES 模块 `import()`（`script-src`）但拦截 `.wasm` 的 `fetch()`，可导入独立的内联 base64 入口（`solvers/highs-wasm-inline.js` / `solvers/pumpkin-wasm-inline.js`），并将解码后的字节传给 `setHighsWasmBinary()` / `setPumpkinWasmBinary()`。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
+> **受严格 CSP 限制的单文件页面（`connect-src 'none'`）**：若宿主环境允许加载 CDN 脚本（`script-src`）但拦截 `.wasm` 的 `fetch()`，只需在首次调用 `solve()` / `check()` 之前加载自注册内联 WASM 包（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js`——同一文件同时支持 ES 模块 `import` 与传统 `<script>` 标签），无需手写 base64 解码或 setter。若环境禁用 Worker 或 `blob:`，请传入 `{ useWorker: false }`。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
 
 > [!NOTE]
 > **浏览器中使用 Z3**：Z3 的 WebAssembly 引擎依赖 `SharedArrayBuffer`，需要 **Secure Context**（`HTTPS` 或 `localhost`）以及跨源隔离响应头（`Cross-Origin-Opener-Policy: same-origin` 与 `Cross-Origin-Embedder-Policy: require-corp`）。详见[跨源隔离指南](https://washi.ohtaman.dev/zh/getting-started/cross-origin)与 [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md)。**HiGHS**、**Pumpkin** 与 **GLPK** 均无需跨源隔离响应头即可运行。

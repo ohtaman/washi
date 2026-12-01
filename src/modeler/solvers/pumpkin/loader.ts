@@ -1,3 +1,8 @@
+import {
+  latchDefaultWasmSource,
+  peekLatchedDefaultWasmSource,
+  type LatchedDefaultWasmSource,
+} from "../embedded-wasm.js";
 import { getBundledPumpkinWasmUrl } from "./assets.js";
 import { createPumpkinRuntime } from "./runtime.js";
 
@@ -12,12 +17,8 @@ export interface PumpkinRuntime {
   solve_json: (request_json: string) => string;
 }
 
-export type PumpkinWasmBinary = Uint8Array | ArrayBuffer | WebAssembly.Module;
-
 const MAX_CACHED_RUNTIMES = 4;
 let customWasmUrl: string | null = null;
-let customWasmBinary: Uint8Array | WebAssembly.Module | null = null;
-let customWasmBinaryVersion = 0;
 const runtimeCache = new Map<string, Promise<PumpkinRuntime>>();
 const readyRuntimeKeys = new Set<string>();
 let resetEpoch = 0;
@@ -47,56 +48,6 @@ export function isValidWasmHeader(bytes: Uint8Array): boolean {
   );
 }
 
-function isUint8ArrayLike(value: unknown): value is Uint8Array {
-  return (
-    value instanceof Uint8Array ||
-    (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Uint8Array]")
-  );
-}
-
-function isArrayBufferLike(value: unknown): value is ArrayBuffer {
-  return (
-    value instanceof ArrayBuffer ||
-    Object.prototype.toString.call(value) === "[object ArrayBuffer]"
-  );
-}
-
-function isWasmModuleLike(value: unknown): boolean {
-  return (
-    typeof WebAssembly !== "undefined" &&
-    (value instanceof WebAssembly.Module ||
-      Object.prototype.toString.call(value) === "[object WebAssembly.Module]")
-  );
-}
-
-function normalizePumpkinWasmBinary(
-  binary: PumpkinWasmBinary | null
-): Uint8Array | WebAssembly.Module | null {
-  if (binary === null) {
-    return null;
-  }
-  if (isWasmModuleLike(binary)) {
-    return binary as WebAssembly.Module;
-  }
-  let copy: Uint8Array;
-  if (isUint8ArrayLike(binary)) {
-    copy = new Uint8Array(binary.byteLength);
-    copy.set(new Uint8Array(binary.buffer, binary.byteOffset, binary.byteLength));
-  } else if (isArrayBufferLike(binary)) {
-    copy = new Uint8Array(binary.slice(0));
-  } else {
-    throw new Error(
-      `Invalid pumpkin.wasm binary: expected Uint8Array, ArrayBuffer, WebAssembly.Module, or null, got ${typeof binary}.`
-    );
-  }
-  if (!isValidWasmHeader(copy)) {
-    throw new Error(
-      "[WaSHI] Invalid Pumpkin WebAssembly binary: expected at least 8 bytes starting with \\0asm magic header."
-    );
-  }
-  return copy;
-}
-
 /**
  * Configure a custom URL (or `file://` URI in Node.js) for `pumpkin.wasm`.
  * Pass `null` to restore WaSHI's bundled WASM binary resolution.
@@ -110,19 +61,10 @@ export function setPumpkinWasmUrl(url: string | null): void {
       'Invalid pumpkin.wasm URL: expected non-empty string or null (received empty string "").'
     );
   }
-  if (url !== null) {
-    if (url === customWasmUrl && customWasmBinary === null) {
-      return;
-    }
-    customWasmUrl = url;
-    customWasmBinary = null;
-    resetPumpkinLoader();
+  if (url === customWasmUrl) {
     return;
   }
-  if (customWasmUrl === null) {
-    return;
-  }
-  customWasmUrl = null;
+  customWasmUrl = url;
   resetPumpkinLoader();
 }
 
@@ -131,33 +73,6 @@ export function setPumpkinWasmUrl(url: string | null): void {
  */
 export function getPumpkinWasmUrl(): string | null {
   return customWasmUrl;
-}
-
-/**
- * Configure raw `pumpkin.wasm` bytes or a compiled `WebAssembly.Module` for fetch-free loading
- * in CSP-restricted environments. Pass `null` to clear the inline binary.
- */
-export function setPumpkinWasmBinary(binary: PumpkinWasmBinary | null): void {
-  const normalized = normalizePumpkinWasmBinary(binary);
-  if (normalized === null) {
-    if (customWasmBinary === null) {
-      return;
-    }
-    customWasmBinary = null;
-    resetPumpkinLoader();
-    return;
-  }
-  customWasmBinary = normalized;
-  customWasmUrl = null;
-  customWasmBinaryVersion++;
-  resetPumpkinLoader();
-}
-
-/**
- * Returns the configured `pumpkin.wasm` binary or `WebAssembly.Module` if set, or `null`.
- */
-export function getPumpkinWasmBinary(): Uint8Array | WebAssembly.Module | null {
-  return customWasmBinary;
 }
 
 /**
@@ -179,29 +94,41 @@ export function resetPumpkinLoader(): void {
 
 type PumpkinLoadTarget =
   | { kind: "url"; url: string | null; key: string }
-  | { kind: "binary"; binary: Uint8Array | WebAssembly.Module; key: string };
+  | { kind: "embedded"; binary: Uint8Array; key: string };
 
-function resolveLoadTarget(overrideWasmUrl?: string | null): PumpkinLoadTarget {
+function resolveLoadTarget(
+  overrideWasmUrl: string | null | undefined,
+  defaultSource: LatchedDefaultWasmSource | null
+): PumpkinLoadTarget | null {
   if (overrideWasmUrl !== undefined) {
     const url = normalizeCustomWasmUrl(overrideWasmUrl);
-    return { kind: "url", url, key: url ?? "__bundled__" };
+    if (url !== null) {
+      return { kind: "url", url, key: `url:${url}` };
+    }
+    if (!defaultSource) {
+      return null;
+    }
+    return defaultSource.kind === "embedded"
+      ? { kind: "embedded", binary: defaultSource.bytes, key: "__embedded__" }
+      : { kind: "url", url: null, key: "__bundled__" };
   }
-  if (customWasmBinary !== null) {
-    return {
-      kind: "binary",
-      binary: customWasmBinary,
-      key: `__binary__:${customWasmBinaryVersion}`,
-    };
+  if (customWasmUrl !== null) {
+    return { kind: "url", url: customWasmUrl, key: `url:${customWasmUrl}` };
   }
-  return { kind: "url", url: customWasmUrl, key: customWasmUrl ?? "__bundled__" };
+  if (!defaultSource) {
+    return null;
+  }
+  return defaultSource.kind === "embedded"
+    ? { kind: "embedded", binary: defaultSource.bytes, key: "__embedded__" }
+    : { kind: "url", url: null, key: "__bundled__" };
 }
 
 /**
  * Returns `true` when an instantiated main-thread Pumpkin WASM runtime is cached for the resolved target.
  */
 export function isPumpkinRuntimeCached(overrideWasmUrl?: string | null): boolean {
-  const target = resolveLoadTarget(overrideWasmUrl);
-  return readyRuntimeKeys.has(target.key);
+  const target = resolveLoadTarget(overrideWasmUrl, peekLatchedDefaultWasmSource("pumpkin"));
+  return target !== null && readyRuntimeKeys.has(target.key);
 }
 
 /**
@@ -319,7 +246,10 @@ async function loadWasmBytes(targetCustomUrl: string | null): Promise<Uint8Array
  * Loads and caches an isolated Pumpkin WebAssembly runtime per target URL without any CDN fallback.
  */
 export async function loadPumpkinRuntime(overrideWasmUrl?: string | null): Promise<PumpkinRuntime> {
-  const target = resolveLoadTarget(overrideWasmUrl);
+  const target = resolveLoadTarget(overrideWasmUrl, latchDefaultWasmSource("pumpkin"));
+  if (!target) {
+    throw new Error("[WaSHI] Failed to resolve Pumpkin WASM target.");
+  }
   const targetKey = target.key;
 
   const cached = runtimeCache.get(targetKey);
@@ -334,7 +264,7 @@ export async function loadPumpkinRuntime(overrideWasmUrl?: string | null): Promi
   pending = (async () => {
     try {
       const wasmInput =
-        target.kind === "binary" ? target.binary : await loadWasmBytes(target.url);
+        target.kind === "embedded" ? target.binary.slice() : await loadWasmBytes(target.url);
       const rt = await createPumpkinRuntime(wasmInput);
       if (resetEpoch === capturedEpoch && runtimeCache.get(targetKey) === pending) {
         readyRuntimeKeys.add(targetKey);

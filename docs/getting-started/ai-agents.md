@@ -61,10 +61,10 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 | Solver | Browser ESM (`<script type="module">`) | Classic `<script>` IIFE |
 | --- | --- | --- |
 | **Core (HiGHS & Pumpkin)** | `import { Model, expr, maximize } from "./washi/washi.js";` | `<script src="./washi/washi.min.js"></script>` (global `Washi`) |
-| **HiGHS** *(subpath API)* | `import { HighsSolver, setHighsWasmUrl, setHighsWasmBinary } from "./washi/solvers/highs.js";` | Bundled in `washi.min.js` (pass `{ wasmUrl }` per call) |
-| **HiGHS Inline WASM** *(no `fetch`)* | `import b64 from "./washi/solvers/highs-wasm-inline.js";` | — (`@ohtaman/washi/browser/solvers/highs-wasm-inline`) |
-| **Pumpkin** *(subpath API)* | `import { PumpkinSolver, setPumpkinWasmUrl, setPumpkinWasmBinary } from "./washi/solvers/pumpkin.js";` | Bundled in `washi.min.js` (pass `{ wasmUrl }` per call) |
-| **Pumpkin Inline WASM** *(no `fetch`)* | `import b64 from "./washi/solvers/pumpkin-wasm-inline.js";` | — (`@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`) |
+| **HiGHS** *(subpath API)* | `import { HighsSolver, setHighsWasmUrl } from "./washi/solvers/highs.js";` | Bundled in `washi.min.js` (pass `{ wasmUrl }` per call) |
+| **HiGHS Inline WASM** *(no `fetch`)* | `import "./washi/solvers/highs-inline.js";` | `<script src="./washi/solvers/highs-inline.js"></script>` (`@ohtaman/washi/browser/solvers/highs-inline`) |
+| **Pumpkin** *(subpath API)* | `import { PumpkinSolver, setPumpkinWasmUrl } from "./washi/solvers/pumpkin.js";` | Bundled in `washi.min.js` (pass `{ wasmUrl }` per call) |
+| **Pumpkin Inline WASM** *(no `fetch`)* | `import "./washi/solvers/pumpkin-inline.js";` | `<script src="./washi/solvers/pumpkin-inline.js"></script>` (`@ohtaman/washi/browser/solvers/pumpkin-inline`) |
 | **GLPK** *(optional)* | `import "./washi/solvers/glpk.js";` | `<script src="./washi/solvers/glpk.min.js"></script>` (`WashiGLPK`) |
 | **Z3** *(optional)* | `import "./washi/solvers/z3.js";` | `<script src="./washi/solvers/z3.min.js"></script>` (`WashiZ3`) |
 
@@ -78,30 +78,38 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 
 #### Fetch-Free Loading in CSP-Restricted Pages (Inline WASM)
 
-- **When `fetch()` is blocked (`connect-src 'none'`)**: Hosted single-file HTML pages (e.g., published Claude.ai artifacts) often permit CDN ES module `import()` via `script-src` while blocking `fetch()` via `connect-src`. Import the separate base64 inline entry points (`@ohtaman/washi/browser/solvers/highs-wasm-inline` / `solvers/highs-wasm-inline.js` and `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline` / `solvers/pumpkin-wasm-inline.js`) and pass decoded bytes (`Uint8Array` or `ArrayBuffer`, or `WebAssembly.Module` for Pumpkin) to `setHighsWasmBinary(bytes)` / `setPumpkinWasmBinary(bytes)`.
-- **Zero bundle bloat**: Default loaders never import `*-wasm-inline`; only pages that explicitly import them pay for the inline base64 payload.
-- **Worker behavior**: In Web Worker mode (`useWorker: true`), WaSHI passes the configured `wasmBinary` via `postMessage` once per Worker instance so Worker startup never calls `fetch()`. If `worker-src` disallows `blob:` or CDN worker imports, pass `{ useWorker: false }`.
+- **When `fetch()` is blocked (`connect-src 'none'`)**: Hosted single-file HTML environments (such as published Claude.ai artifacts or restricted HTML previews) may permit CDN scripts (`script-src`) while blocking `fetch()` via `connect-src`. Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`), then solve using the ordinary modeling API with zero base64 or binary-setter boilerplate.
+- **Dual ESM & Classic `<script>` support**: Each `*-inline.js` file has no `import`/`export` statements, so the exact same file works via ESM `import` and classic `<script src="...">`. Default loaders (`washi.js`, `washi.min.js`, `dist/lib/*`) never reference `*-inline.js`, so ordinary bundler and Node.js users pay zero extra bundle size.
+- **Initialization semantics**: Load the inline pack **before** the first solver initialization (`solve()`, `check()`, or `warmup*()`). Before first initialization, load order between core (`washi.js` / `washi.min.js`) and `*-inline.js` does not matter. Once a solver's default WASM source is selected on first initialization, WaSHI latches it and does not switch on late pack loads (keeping main-thread and Worker behavior consistent). Explicit `set*WasmUrl()` / `{ wasmUrl }` still override the embedded pack when provided.
+- **Worker behavior**: Under `useWorker: true`, WaSHI sends the embedded bytes once to the Worker via `postMessage` so Worker startup does not call `fetch()`. If `worker-src` disallows Workers or `blob:` URLs, pass `{ useWorker: false }` (runs on the main thread with zero external `.wasm` fetches, zero `blob:` URLs, and zero Workers).
 
-```js
-const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
-const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
-  await Promise.all([
-    import(base + "washi.js"),
-    import(base + "solvers/highs.js"),
-    import(base + "solvers/highs-wasm-inline.js"),
-    import(base + "solvers/pumpkin.js"),
-    import(base + "solvers/pumpkin-wasm-inline.js"),
-  ]);
+```html
+<!-- ESM (e.g. Claude.ai artifacts) -->
+<script type="module">
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
 
-const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-highs.setHighsWasmBinary(decodeB64(highsB64));
-pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+  const m = new Model("CspFreeEsm");
+  const x = m.integer("x", { lb: 0 });
+  m.objective(maximize(x));
+  m.constraint(expr`${x} <= 10`, "cap");
+  await m.solve(); // Pass { useWorker: false } if Workers or blob: URLs are blocked
+</script>
 
-const m = new Model("CspFreeExample");
-const x = m.integer("x", { lb: 0 });
-m.objective(maximize(x));
-m.constraint(expr`${x} <= 10`, "cap");
-await m.solve(); // Works in main-thread and worker mode with zero fetch() calls
+<!-- Classic <script> (restricted HTML previews without ESM or Workers) -->
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
+<script>
+  (async () => {
+    const { Model, expr, maximize } = Washi;
+    const m = new Model("CspFreeClassic");
+    const x = m.integer("x", { lb: 0 });
+    m.objective(maximize(x));
+    m.constraint(expr`${x} <= 10`, "cap");
+    await m.solve({ useWorker: false });
+  })();
+</script>
 ```
 
 #### Browser Security & Cross-Origin Isolation
