@@ -135,6 +135,102 @@
       "switchToDark": "Dark",
       "switchToLight": "Light"
     },
+    "parts": {
+      "foundations": {
+        "kicker": "Part I",
+        "title": "Foundations & Core Modeling Paradigms",
+        "description": "Build modeling fluency systematically from linear programs, MIP patterns, and linearization to constraint programming and SMT."
+      },
+      "practice": {
+        "kicker": "Part II",
+        "title": "Applied Domains & Large-Scale Decomposition",
+        "description": "Combine core paradigms to solve routing, supply chain, scheduling, uncertainty, and decomposition problems."
+      }
+    },
+    "learning": {
+      "goalLabel": "What you'll learn",
+      "takeawayLabel": "What you can now do",
+      "readEditorialBtn": "Read Editorial"
+    },
+    "lp2dWidget": {
+      "presets": {
+        "objective-constraints": {
+          "title": "Explore: Constraints Shape the Region, Objectives Pick the Corner",
+          "subtitle": "Switch goals or adjust limits to see how the optimal vertex moves on the same feasible region."
+        },
+        "broken-states": {
+          "title": "Explore: Diagnosing VIOLATION, UNBOUNDED, and INFEASIBLE",
+          "subtitle": "Toggle constraints on/off or tighten the minimum total to see each solver status visually."
+        },
+        "variable-types": {
+          "title": "Explore: Continuous vs. Integer vs. Binary Variables",
+          "subtitle": "Switch variable types on the same constraints to compare LP relaxation and discrete solutions."
+        }
+      },
+      "axisC": "Croissants c",
+      "axisL": "Loaves l",
+      "legendFlour": "Flour limit",
+      "legendButter": "Butter limit",
+      "legendMinTotal": "Min total",
+      "legendObjective": "Objective line",
+      "goals": {
+        "max_profit": "Maximize profit (40c + 70l)",
+        "max_items": "Maximize items (c + l)",
+        "min_time": "Minimize time (50c + 30l)"
+      },
+      "goalLabels": {
+        "groupAria": "Objective goal"
+      },
+      "varTypes": {
+        "continuous": "Continuous",
+        "integer": "Integer",
+        "binary": "Binary (0-1)"
+      },
+      "varTypeLabels": {
+        "groupAria": "Decision variable type"
+      },
+      "brokenPresets": {
+        "ac": "Valid (AC)",
+        "violation": "Missing Rule (VIOLATION)",
+        "unbounded": "No Upper Limit (UNBOUNDED)",
+        "infeasible": "Conflict (INFEASIBLE)"
+      },
+      "brokenPresetAria": "Model state presets",
+      "controls": {
+        "flourToggle": "Include flour upper limit",
+        "butterToggle": "Include butter upper limit",
+        "minTotalToggle": "Include min total limit",
+        "flourCap": "Flour cap",
+        "butterCap": "Butter cap",
+        "minTotal": "Min total"
+      },
+      "statusBadges": {
+        "AC": "AC · Optimal",
+        "VIOLATION": "VIOLATION · Rule Broken",
+        "UNBOUNDED": "UNBOUNDED · No Bound",
+        "INFEASIBLE": "INFEASIBLE · No Solution"
+      },
+      "readout": {
+        "solutionLabel": "Solver solution (c, l)",
+        "profitLabel": "Profit",
+        "itemsLabel": "Items",
+        "timeLabel": "Time",
+        "unboundedCoords": "Unbounded (c, l → ∞)",
+        "infeasibleCoords": "No solution (empty region)",
+        "unboundedCallout": "Objective → +∞",
+        "infeasibleCallout": "Empty feasible region",
+        "svgTitlePrefix": "2D feasible region diagram",
+        "violationFlour": "flour {used} > {cap}",
+        "violationButter": "butter {used} > {cap}",
+        "violationMinTotal": "total {total} < {min}",
+        "reasonAc": "Satisfies all three rules and attains the optimal corner on the feasible region.",
+        "reasonViolation": "Exceeds an omitted rule ({details}).",
+        "reasonUnbounded": "With no active upper limit, quantities can grow arbitrarily large.",
+        "reasonInfeasible": "The upper limits and minimum total contradict each other; no point satisfies both.",
+        "reasonBinaryAc": "Each variable is restricted to {0, 1}, allowing at most 1 unit each.",
+        "reasonIntegerAc": "Restricting to integer lattice points avoids fractional units at the cost of a small objective gap."
+      }
+    },
     "localeNames": {
       "en": "EN",
       "ja": "日本語",
@@ -143,15 +239,15 @@
   },
   "chapters": {
     "1": {
-      "title": "Modeling Basics — Variables, Constraints & Objective",
+      "title": "Foundations of Mathematical Optimization — Variables, Constraints & Objective",
       "description": "Learn step by step how to turn plain problem descriptions into decision variables, linear inequalities, 0-1 binary choices, multi-period inventory flow, and mixed-integer linking constraints."
     },
     "2": {
-      "title": "MIP Formulation Idioms — Logic, Big-M & Set Covering",
+      "title": "MIP Formulation Patterns — Logic, Big-M & Set Covering",
       "description": "Semi-continuous lots, fixed-charge networks, cardinality and logical Big-M constraints, set covering/partitioning, multidimensional knapsack, piecewise discounts, and facility location."
     },
     "3": {
-      "title": "Linearization Idioms & LP Duality / Sensitivity",
+      "title": "Linearization Techniques & LP Duality / Sensitivity",
       "description": "Minimax epigraphs, L1 deviations, positive-part penalties, Charnes-Cooper ratio linearization, binary product linearization, tight Big-M, shadow prices, and reduced costs."
     },
     "4": {

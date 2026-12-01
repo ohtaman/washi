@@ -20,7 +20,14 @@ import {
   saveProgress,
   type ProgressState,
 } from "./store/progress.js";
-import type { JudgeResult, Locale, ProblemDefinition, RuntimeId, VerdictStatus } from "./types.js";
+import type {
+  JudgeResult,
+  Locale,
+  Lp2dWidgetPreset,
+  ProblemDefinition,
+  RuntimeId,
+  VerdictStatus,
+} from "./types.js";
 import { highlightCode, renderLineNumbers } from "./ui/code-editor.js";
 import {
   escapeHtml,
@@ -32,6 +39,7 @@ import {
   renderWorkspaceSolvedControlHtml,
   type RenderedRunReport,
 } from "./ui/components.js";
+import { mountLp2dWidget } from "./ui/lp2d-widget.js";
 import { renderSafeMarkdown } from "./ui/markdown.js";
 
 const LOCALE_STORAGE_KEY = "washi_exercises_locale";
@@ -157,6 +165,7 @@ export class ExercisesApp {
   private armedClearAllSolved = false;
   private armedClearAllTimer: ReturnType<typeof setTimeout> | null = null;
   private lastReport: RenderedRunReport | null = null;
+  private lp2dCleanup: (() => void) | null = null;
 
   constructor(root: HTMLElement, deps: ExercisesAppDeps = {}) {
     this.root = root;
@@ -531,7 +540,24 @@ export class ExercisesApp {
           edContainer.innerHTML = renderSafeMarkdown(md);
         }
       }
+      this.mountEditorialWidgetIfPresent(this.getInteractiveProblem());
     }
+  }
+
+  private cleanupEditorialWidget(): void {
+    if (this.lp2dCleanup) {
+      this.lp2dCleanup();
+      this.lp2dCleanup = null;
+    }
+  }
+
+  private mountEditorialWidgetIfPresent(prob: ProblemDefinition | null): void {
+    this.cleanupEditorialWidget();
+    if (!prob?.meta.interactiveWidget || this.problemTab !== "editorial") return;
+    const mountEl = this.root.querySelector<HTMLElement>("#editorial-lp2d-mount");
+    if (!mountEl) return;
+    const preset = (mountEl.dataset.widget as Lp2dWidgetPreset | undefined) ?? prob.meta.interactiveWidget;
+    this.lp2dCleanup = mountLp2dWidget(mountEl, preset, this.strings.lp2dWidget);
   }
 
   private getInteractiveProblem(): ProblemDefinition | null {
@@ -613,6 +639,13 @@ export class ExercisesApp {
     if (stmtTabBtn) {
       const nextTab = stmtTabBtn.dataset.stmtTab as "problem" | "editorial";
       await this.switchStatementTab(nextTab);
+      return;
+    }
+
+    if (target.closest('[data-action="open-editorial"]')) {
+      await this.switchStatementTab("editorial", true);
+      const probPane = this.root.querySelector<HTMLElement>(".ws-pane-problem");
+      if (probPane) probPane.scrollTop = 0;
       return;
     }
 
@@ -1067,6 +1100,8 @@ export class ExercisesApp {
         lpPreview: extra.lpPreview ?? null,
         runTimeMs,
         nextProblemId: nextProb?.meta.id ?? null,
+        takeaway: prob.meta.takeaway?.[this.locale] ?? null,
+        hasEditorial: Boolean(prob.loadEditorial),
       };
     }
 
@@ -1304,8 +1339,12 @@ export class ExercisesApp {
     }
 
     if (seq !== this.renderSeq) return;
+    this.cleanupEditorialWidget();
     this.root.innerHTML = `${headerHtml}${bodyHtml}`;
     this.renderedProblemId = nextRenderedProblemId;
+    if (nextRenderedProblemId !== null) {
+      this.mountEditorialWidgetIfPresent(getProblemById(nextRenderedProblemId) ?? null);
+    }
     if (nextRenderedProblemId !== null) {
       if (this.trackedViewProblemId !== nextRenderedProblemId) {
         this.trackedViewProblemId = nextRenderedProblemId;
@@ -1335,7 +1374,14 @@ export class ExercisesApp {
     if (this.viewMode === "workspace" && problemId && this.lastReport) {
       const resultsEl = this.root.querySelector<HTMLElement>("#judge-results");
       if (resultsEl) {
-        resultsEl.innerHTML = renderResultsHtml(locale, strings, this.lastReport);
+        const currentProb = getProblemById(problemId);
+        const localizedReport: RenderedRunReport = {
+          ...this.lastReport,
+          takeaway: currentProb?.meta.takeaway?.[locale] ?? null,
+          hasEditorial: Boolean(currentProb?.loadEditorial),
+        };
+        this.lastReport = localizedReport;
+        resultsEl.innerHTML = renderResultsHtml(locale, strings, localizedReport);
         resultsEl.scrollTop = 0;
       }
     }
