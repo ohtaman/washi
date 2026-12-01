@@ -283,26 +283,16 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 
 ### 3. `fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`） {#csp-fetch-free}
 
-公開された Claude.ai Artifact など一部の単一 HTML ホスティング環境では、CDN からの `<script type="module">` / `import()`（`script-src`）は許可される一方、`fetch()` が `connect-src 'none'` によってブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します。
+公開された Claude.ai Artifact や制限付き HTML プレビュー環境など一部の単一 HTML 環境では、CDN からのスクリプト読み込み（`script-src`）は許可される一方、`fetch()` が `connect-src 'none'` によってブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します。
 
-この場合は、別エントリーポイントとして提供されている base64 インラインモジュール（`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline`、および `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`）をインポートし、`setHighsWasmBinary()` / `setPumpkinWasmBinary()` に渡してください。デフォルトローダーはこれらを参照しないため、通常のバンドラーや Node.js 利用者のバンドルサイズは増えません：
+この場合は、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline`、および `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`）を最初の `solve()`・`check()`・`warmup*()` の**前に**読み込んでください。手動の base64 デコードや setter 呼び出しは不要です。各インラインパックには `import` / `export` が含まれないため、同一ファイルを ESM と通常の `<script>` タグの両方でそのまま利用でき、通常のバンドラーや Node.js 利用者のバンドルサイズも増えません：
 
 ```html
+<!-- 方法 A: ESM (<script type="module">) -->
 <script type="module">
-  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
-
-  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
-    await Promise.all([
-      import(base + "washi.js"),
-      import(base + "solvers/highs.js"),
-      import(base + "solvers/highs-wasm-inline.js"),
-      import(base + "solvers/pumpkin.js"),
-      import(base + "solvers/pumpkin-wasm-inline.js"),
-    ]);
-
-  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  highs.setHighsWasmBinary(decodeB64(highsB64));
-  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -312,9 +302,27 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
   await m.solve(); // メインスレッドでも Web Worker でも fetch() なしで求解可能
 </script>
+
+<!-- 方法 B: 通常の <script> タグ（useWorker: false 指定時は worker-src 'none' でも動作） -->
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script>
+  (async () => {
+    const { Model, expr, maximize } = Washi;
+    const m = new Model("CspFreeClassic");
+    const x = m.integer("x", { lb: 0 });
+    const y = m.integer("y", { lb: 0 });
+    m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+    m.constraint(expr`${x} + 2 * ${y} <= 40`);
+    m.constraint(expr`2 * ${x} + ${y} <= 50`);
+    await m.solve({ useWorker: false }); // fetch() なし・Blob URL なし・Worker なし
+  })();
+</script>
 ```
 
-- **Web Worker モードの動作**: 設定されたバイナリは Worker インスタンスごとに 1 回だけ `postMessage` で渡されるため、Worker 側でも `fetch()` は発生しません。`worker-src` で `blob:` や CDN からの Worker 読み込みが禁止されている場合は `{ useWorker: false }` を指定してください。
+- **初期化セマンティクス**: 最初のソルバー初期化（`solve()`・`check()`・`warmup*()`）より前に `*-inline.js` を読み込んでください。初回初期化前であれば、コア（`washi.js` / `washi.min.js`）と `*-inline.js` の読み込み順序は問いません。一度既定の WASM ソースが確定するとその選択が固定され、後から読み込んだパックへの動的切り替えは行われません（メインスレッドと Worker の挙動を一致させるため）。
+- **Web Worker モードの動作**: `useWorker: true` の場合、埋め込み済みバイト列は Worker インスタンスごとに 1 回だけ `postMessage` で渡されるため、Worker 側でも `fetch()` は発生しません。`worker-src` で `blob:` や Worker の利用が禁止されている場合は `{ useWorker: false }` を指定してください。
 - **GLPK と Z3**: **GLPK**（`solvers/glpk.js`）はすでに WASM を内蔵しており `fetch()` 不要で動作します。**Z3** は `SharedArrayBuffer` と Cross-Origin Isolation ヘッダー（次項）が必要です。
 
 ### 4. Cross-Origin Isolation を有効化する（Z3 利用時のみ）

@@ -176,7 +176,7 @@ const syncModel = new Model({
 
 `highs.wasm` の読み込みに失敗した場合や HTML のエラーページが返された場合、外部 CDN へフォールバックせず、試行した URL を含むエラーを投げます。
 
-`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、別エントリーポイント（`@ohtaman/washi/browser/solvers/highs-wasm-inline` / `solvers/highs-wasm-inline.js`）を読み込み、デコードした `Uint8Array` または `ArrayBuffer` を `setHighsWasmBinary(bytes)` に渡すことで、メインスレッド・Web Worker の両方で `fetch()` なしに起動できます。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
+`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()` や `warmupHighs()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むことで、メインスレッド・Web Worker の両方で `fetch()` なしに起動できます（Worker や `blob:` が制限される場合は `{ useWorker: false }` を指定してください）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
 
 ---
 

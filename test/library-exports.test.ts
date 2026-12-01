@@ -83,6 +83,9 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect((WashiRoot as any).getHighsWasmUrl).toBeUndefined();
     expect((WashiRoot as any).setHighsWasmBinary).toBeUndefined();
     expect((WashiRoot as any).getHighsWasmBinary).toBeUndefined();
+    expect((WashiRoot as any).latchDefaultWasmSource).toBeUndefined();
+    expect((WashiRoot as any).peekLatchedDefaultWasmSource).toBeUndefined();
+    expect((WashiRoot as any).bindWorkerEmbeddedWasm).toBeUndefined();
     expect((WashiRoot as any).PumpkinSolver).toBeUndefined();
     expect((WashiRoot as any).setPumpkinWasmUrl).toBeUndefined();
     expect((WashiRoot as any).getPumpkinWasmUrl).toBeUndefined();
@@ -99,7 +102,7 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect((WashiRoot as any).validateModelIntegrity).toBeUndefined();
   });
 
-  it("exports HiGHS, Pumpkin, GLPK, and Z3 solvers symmetrically under solvers/* subpaths", async () => {
+  it("exports HiGHS, Pumpkin, GLPK, and Z3 solvers symmetrically under solvers/* subpaths without internal WASM binary hooks", async () => {
     const highsModule = await import("../src/modeler/solvers/highs.js");
     expect(highsModule.HighsSolver).toBeDefined();
     expect(highsModule.HiGHS).toBeDefined();
@@ -107,8 +110,11 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect(highsModule.registerHighsSolver).toBeDefined();
     expect(highsModule.setHighsWasmUrl).toBeDefined();
     expect(highsModule.getHighsWasmUrl).toBeDefined();
-    expect(highsModule.setHighsWasmBinary).toBeDefined();
-    expect(highsModule.getHighsWasmBinary).toBeDefined();
+    expect((highsModule as any).setHighsWasmBinary).toBeUndefined();
+    expect((highsModule as any).getHighsWasmBinary).toBeUndefined();
+    expect((highsModule as any).latchDefaultWasmSource).toBeUndefined();
+    expect((highsModule as any).peekLatchedDefaultWasmSource).toBeUndefined();
+    expect((highsModule as any).bindWorkerEmbeddedWasm).toBeUndefined();
     expect(highsModule.getHighs).toBeDefined();
     expect(highsModule.solveLpWithHighs).toBeDefined();
 
@@ -117,8 +123,11 @@ describe("WaSHI Library Entry Point Exports", () => {
     expect(pumpkinModule.registerPumpkinSolver).toBeDefined();
     expect(pumpkinModule.setPumpkinWasmUrl).toBeDefined();
     expect(pumpkinModule.getPumpkinWasmUrl).toBeDefined();
-    expect(pumpkinModule.setPumpkinWasmBinary).toBeDefined();
-    expect(pumpkinModule.getPumpkinWasmBinary).toBeDefined();
+    expect((pumpkinModule as any).setPumpkinWasmBinary).toBeUndefined();
+    expect((pumpkinModule as any).getPumpkinWasmBinary).toBeUndefined();
+    expect((pumpkinModule as any).latchDefaultWasmSource).toBeUndefined();
+    expect((pumpkinModule as any).peekLatchedDefaultWasmSource).toBeUndefined();
+    expect((pumpkinModule as any).bindWorkerEmbeddedWasm).toBeUndefined();
 
     const glpkModule = await import("../src/modeler/solvers/glpk.js");
     expect(glpkModule.GLPKSolver).toBeDefined();

@@ -283,26 +283,16 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 
 ### 3. 禁用 `fetch()` 的严格 CSP 环境（`connect-src 'none'`） {#csp-fetch-free}
 
-部分单文件 HTML 托管环境（例如已发布的 Claude.ai Artifact）允许从 CDN 执行 `<script type="module">` / `import()`（`script-src`），但会通过 `connect-src 'none'` 拦截 `fetch()`。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因为尝试 `fetch()` `.wasm` 文件而启动失败。
+部分单文件 HTML 托管环境（例如已发布的 Claude.ai Artifact 或受限 HTML 预览）允许加载 CDN 脚本（`script-src`），但会通过 `connect-src 'none'` 拦截 `fetch()`。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因为尝试 `fetch()` `.wasm` 文件而启动失败。
 
-此时可引入独立提供的 base64 内联入口（`solvers/highs-wasm-inline.js` / `@ohtaman/washi/browser/solvers/highs-wasm-inline` 与 `solvers/pumpkin-wasm-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`），并将解码后的字节传给 `setHighsWasmBinary()` / `setPumpkinWasmBinary()`。默认加载器不会引用这些内联模块，因此常规打包工具与 Node.js 用户不会承担额外体积：
+此时只需在首次调用 `solve()`、`check()` 或 `warmup*()` **之前**加载自注册内联 WASM 包（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` 与 `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`），无需手写 base64 解码或 binary setter。由于内联包不包含 `import` / `export` 语句，同一文件可同时用于 ESM 与传统 `<script>` 标签，且默认加载器不会引用它们，因此常规打包工具与 Node.js 用户不会承担额外体积：
 
 ```html
+<!-- 方式 A：ESM (<script type="module">) -->
 <script type="module">
-  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
-
-  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
-    await Promise.all([
-      import(base + "washi.js"),
-      import(base + "solvers/highs.js"),
-      import(base + "solvers/highs-wasm-inline.js"),
-      import(base + "solvers/pumpkin.js"),
-      import(base + "solvers/pumpkin-wasm-inline.js"),
-    ]);
-
-  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  highs.setHighsWasmBinary(decodeB64(highsB64));
-  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -312,9 +302,27 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
   await m.solve(); // 在主线程和 Web Worker 模式下均可无需 fetch() 完成求解
 </script>
+
+<!-- 方式 B：传统 <script> 标签（配合 useWorker: false 可在 worker-src 'none' 下运行） -->
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script>
+  (async () => {
+    const { Model, expr, maximize } = Washi;
+    const m = new Model("CspFreeClassic");
+    const x = m.integer("x", { lb: 0 });
+    const y = m.integer("y", { lb: 0 });
+    m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
+    m.constraint(expr`${x} + 2 * ${y} <= 40`);
+    m.constraint(expr`2 * ${x} + ${y} <= 50`);
+    await m.solve({ useWorker: false }); // 无 fetch()、无 Blob URL、无 Worker
+  })();
+</script>
 ```
 
-- **Web Worker 模式**：WaSHI 会在每个 Worker 实例启动时通过 `postMessage` 传递一次已配置的二进制字节，因此 Worker 内也不会调用 `fetch()`。若 `worker-src` 禁止 `blob:` 或禁止从 CDN 加载 Worker 脚本，请传入 `{ useWorker: false }`。
+- **初始化语义**：请在首次求解器初始化（`solve()`、`check()` 或 `warmup*()`）之前加载 `*-inline.js`。在首次初始化之前，核心包（`washi.js` / `washi.min.js`）与 `*-inline.js` 的加载顺序无关紧要。一旦首次初始化选定了默认 WASM 来源，WaSHI 会锁定该选择并在后续忽略延迟加载的内联包，以确保主线程与 Worker 行为一致。
+- **Web Worker 模式**：在 `useWorker: true` 模式下，WaSHI 会在每个 Worker 实例启动时通过 `postMessage` 传递一次内嵌字节，因此 Worker 内也不会调用 `fetch()`。若 `worker-src` 禁止 `blob:` 或禁用 Worker，请传入 `{ useWorker: false }`。
 - **GLPK 与 Z3**：**GLPK**（`solvers/glpk.js`）已内置 WASM，无需 `fetch()`。**Z3** 依赖 `SharedArrayBuffer` 与跨源隔离响应头（见下文）。
 
 ### 4. 开启跨源隔离（仅限使用 Z3 时）

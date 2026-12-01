@@ -25,7 +25,7 @@ Select the solver engine and execution method that match the problem class:
   - **HiGHS** and **Pumpkin** load bundled `.wasm` and Worker assets relative to the bundle (no external CDN fallback; `useWorker: false` by default on opaque origins such as `file://`).
   - **HiGHS**, **Pumpkin**, and **GLPK** all run without `COOP`/`COEP` headers (**GLPK** is an optional peer dependency that rejects `useWorker: true`).
   - **Z3** uses `SharedArrayBuffer` pthreads and requires `window.isSecureContext === true` and `window.crossOriginIsolated === true` (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`).
-  - **Single-file / CSP-restricted pages (blocked `fetch()`)**: Environments such as published Claude.ai artifacts allow CDN script `import()` (`script-src`) while blocking `fetch()` (`connect-src 'none'`). Use the inline base64 WASM entry points (`solvers/highs-wasm-inline.js` / `solvers/pumpkin-wasm-inline.js`) with `setHighsWasmBinary()` / `setPumpkinWasmBinary()` (see Recipe 5 below).
+  - **Single-file / CSP-restricted pages (blocked `fetch()`)**: Environments such as published Claude.ai artifacts or restricted HTML previews allow CDN scripts (`script-src`) while blocking `fetch()` (`connect-src 'none'`). Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable in both ESM and classic `<script>`) before the first `solve()` / `check()` call (see Recipe 5 below).
 
 ---
 
@@ -248,26 +248,16 @@ export async function solveAndDiagnoseWithPumpkin() {
 
 ### Recipe 5: Single-File HTML & CSP-Restricted Environments (No `fetch`)
 
-Some hosted single-file environments (for example, published Claude.ai artifacts) allow `<script type="module">` / `import()` from a CDN (`script-src`) while blocking `fetch()` via `connect-src 'none'`. In that setup, default `.wasm` loading fails because HiGHS and Pumpkin fetch their `.wasm` files at startup.
+Some hosted single-file environments (for example, published Claude.ai artifacts or restricted HTML previews) allow CDN scripts (`script-src`) while blocking `fetch()` via `connect-src 'none'`. In that setup, default `.wasm` loading fails because HiGHS and Pumpkin fetch their `.wasm` files at startup.
 
-Use the separate inline base64 WASM entry points (`@ohtaman/washi/browser/solvers/highs-wasm-inline` and `@ohtaman/washi/browser/solvers/pumpkin-wasm-inline`) together with `setHighsWasmBinary()` / `setPumpkinWasmBinary()`:
+Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** the first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setters are needed, and the same `*-inline.js` file works in both ESM and classic `<script>` mode:
 
 ```html
+<!-- ESM (<script type="module">) -->
 <script type="module">
-  const base = "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/";
-
-  const [{ Model, expr, maximize }, highs, { default: highsB64 }, pumpkin, { default: pumpkinB64 }] =
-    await Promise.all([
-      import(base + "washi.js"),
-      import(base + "solvers/highs.js"),
-      import(base + "solvers/highs-wasm-inline.js"),
-      import(base + "solvers/pumpkin.js"),
-      import(base + "solvers/pumpkin-wasm-inline.js"),
-    ]);
-
-  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  highs.setHighsWasmBinary(decodeB64(highsB64));
-  pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinB64));
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
 
   const m = new Model("CspSafeMIP");
   const x = m.integer("x", { lb: 0 });
@@ -282,9 +272,24 @@ Use the separate inline base64 WASM entry points (`@ohtaman/washi/browser/solver
   cp.objective(maximize(expr`10 * ${k}`));
   await cp.solve(); // Works without fetch() as well
 </script>
+
+<!-- Classic <script> (works even with worker-src 'none' when useWorker: false) -->
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script>
+  (async () => {
+    const { Model, expr, maximize } = Washi;
+    const m = new Model("CspSafeClassic");
+    const x = m.integer("x", { lb: 0 });
+    m.objective(maximize(x));
+    m.constraint(expr`${x} <= 10`, "cap");
+    await m.solve({ useWorker: false }); // Zero fetch(), zero Blob URLs, zero Workers
+  })();
+</script>
 ```
 
-- **How Worker mode behaves without `fetch()`**: WaSHI passes the decoded `Uint8Array` (or a compiled `WebAssembly.Module` for Pumpkin) to the Web Worker via `postMessage` once per Worker instance—no `.wasm` `fetch()` occurs inside the Worker. Cross-origin CDN Workers use a `Blob` module bootstrap (`worker-src blob: https://cdn.jsdelivr.net`); if `worker-src` blocks `blob:` or the CDN worker import, or if the page runs on an opaque origin (`window.origin === "null"`), pass `{ useWorker: false }` (opaque origins fall back to the main thread automatically).
+- **Initialization & Worker behavior without `fetch()`**: Load `*-inline.js` before the first `solve()`, `check()`, or `warmup*()` (order between core and `*-inline.js` before init does not matter; late registration after first init is ignored to keep main-thread and Worker behavior consistent). In Web Worker mode (`useWorker: true`), WaSHI passes the embedded bytes to the Web Worker via `postMessage` once per Worker instance—no `.wasm` `fetch()` occurs inside the Worker. If `worker-src` blocks `blob:` or Workers, or on opaque origins (`window.origin === "null"`), pass `{ useWorker: false }` (opaque origins fall back to the main thread automatically).
 - **Other solvers**: **GLPK** (`solvers/glpk.js`) already embeds its WASM inline and requires no extra setup (GPL-3.0). **Z3** requires `SharedArrayBuffer` / `COOP`+`COEP` headers and is out of scope for standalone CSP-restricted artifacts.
 
 ---

@@ -176,7 +176,7 @@ const syncModel = new Model({
 
 如果 `highs.wasm` 加载失败或返回了 HTML 错误页，WaSHI 会直接抛出包含请求地址的异常，不会静默回退到外部 CDN。
 
-在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，可导入独立内联入口（`@ohtaman/washi/browser/solvers/highs-wasm-inline` / `solvers/highs-wasm-inline.js`），并将解码后的 `Uint8Array` 或 `ArrayBuffer` 传给 `setHighsWasmBinary(bytes)`，从而在主线程和 Web Worker 模式下均无需 `fetch()` 即可运行。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
+在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，可在首次调用 `solve()` 或 `warmupHighs()` 之前加载自注册内联 WASM 包（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`，同时支持 ESM `import` 与传统 `<script>` 标签），从而在主线程和 Web Worker 模式下均无需 `fetch()` 即可运行（若禁用 Worker 或 `blob:`，请传入 `{ useWorker: false }`）。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
 
 ---
 

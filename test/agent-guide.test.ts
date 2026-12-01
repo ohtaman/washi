@@ -390,10 +390,12 @@ return (async () => {
       expect(content).toContain("SolverStatus");
       expect(content).toContain("isSecureContext");
       expect(content).toContain("Access-Control-Allow-Origin");
-      expect(content).toContain("highs-wasm-inline");
-      expect(content).toContain("pumpkin-wasm-inline");
-      expect(content).toContain("setHighsWasmBinary");
-      expect(content).toContain("setPumpkinWasmBinary");
+      expect(content).toContain("highs-inline");
+      expect(content).toContain("pumpkin-inline");
+      expect(content).not.toContain("highs-wasm-inline");
+      expect(content).not.toContain("pumpkin-wasm-inline");
+      expect(content).not.toContain("setHighsWasmBinary");
+      expect(content).not.toContain("setPumpkinWasmBinary");
       expect(content).toContain("conflicts?:");
       expect(content).toContain("unsatCore?:");
 
@@ -566,16 +568,20 @@ describe("llms.txt, llms-full.txt, and raw Markdown endpoints", () => {
     expect(llmsFullTxt).toContain("# SMT Security Policies");
     expect(llmsFullTxt).toContain("# Conflict Diagnosis (Unsat Core)");
     expect(llmsFullTxt).toContain("async function runProductionOptimization()");
-    expect(llmsFullTxt).toContain("highs-wasm-inline");
-    expect(llmsFullTxt).toContain("pumpkin-wasm-inline");
-    expect(llmsFullTxt).toContain("setHighsWasmBinary");
-    expect(llmsFullTxt).toContain("setPumpkinWasmBinary");
+    expect(llmsFullTxt).toContain("highs-inline");
+    expect(llmsFullTxt).toContain("pumpkin-inline");
+    expect(llmsFullTxt).not.toContain("highs-wasm-inline");
+    expect(llmsFullTxt).not.toContain("pumpkin-wasm-inline");
+    expect(llmsFullTxt).not.toContain("setHighsWasmBinary");
+    expect(llmsFullTxt).not.toContain("setPumpkinWasmBinary");
 
     const { llmsTxt } = buildLlmsArtifacts(rootDir);
-    expect(llmsTxt).toContain("highs-wasm-inline");
-    expect(llmsTxt).toContain("pumpkin-wasm-inline");
-    expect(llmsTxt).toContain("setHighsWasmBinary");
-    expect(llmsTxt).toContain("setPumpkinWasmBinary");
+    expect(llmsTxt).toContain("highs-inline");
+    expect(llmsTxt).toContain("pumpkin-inline");
+    expect(llmsTxt).not.toContain("highs-wasm-inline");
+    expect(llmsTxt).not.toContain("pumpkin-wasm-inline");
+    expect(llmsTxt).not.toContain("setHighsWasmBinary");
+    expect(llmsTxt).not.toContain("setPumpkinWasmBinary");
 
     // Rewrites subfolder-relative links (`./...`, `../...`) to root/package-relative `docs/...` paths
     expect(llmsFullTxt).toContain("[Runtime Environments](docs/getting-started/runtimes.md)");
@@ -742,10 +748,12 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(skillContent).toContain("verify()");
     expect(skillContent).toContain("unsatCore");
     expect(skillContent).toContain("conflicts");
-    expect(skillContent).toContain("highs-wasm-inline");
-    expect(skillContent).toContain("pumpkin-wasm-inline");
-    expect(skillContent).toContain("setHighsWasmBinary");
-    expect(skillContent).toContain("setPumpkinWasmBinary");
+    expect(skillContent).toContain("highs-inline");
+    expect(skillContent).toContain("pumpkin-inline");
+    expect(skillContent).not.toContain("highs-wasm-inline");
+    expect(skillContent).not.toContain("pumpkin-wasm-inline");
+    expect(skillContent).not.toContain("setHighsWasmBinary");
+    expect(skillContent).not.toContain("setPumpkinWasmBinary");
 
     const pkg = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf-8")

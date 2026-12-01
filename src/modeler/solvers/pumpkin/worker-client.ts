@@ -1,5 +1,5 @@
+import { latchDefaultWasmSource, peekLatchedDefaultWasmSource } from "../embedded-wasm.js";
 import {
-  getPumpkinWasmBinary,
   getPumpkinWasmUrl,
   isPumpkinRuntimeCached,
   loadPumpkinRuntime,
@@ -62,14 +62,12 @@ export interface PumpkinWorkerClient {
   dispose(): void;
 }
 
-type PumpkinWasmKey = string | Uint8Array | WebAssembly.Module;
-
 interface BaseQueuedTask {
   id: number;
   requestJson: string;
   wasmUrl: string | null | undefined;
-  wasmBinary: Uint8Array | WebAssembly.Module | null;
-  cacheKey: PumpkinWasmKey;
+  embeddedWasmBinary: Uint8Array | null;
+  cacheKey: string;
   signal?: AbortSignal;
   startTimeMs: number;
   lastIncumbent: PumpkinIncumbentMessagePayload | null;
@@ -175,13 +173,13 @@ export function createPumpkinWorkerClient(
   let nextRequestId = 1;
   let activeTask: QueuedTask | null = null;
   const queue: QueuedTask[] = [];
-  const warmedWasmKeys = new Set<PumpkinWasmKey>();
-  let workerSyncedBinary: Uint8Array | WebAssembly.Module | null = null;
+  const warmedWasmKeys = new Set<string>();
+  let workerHasEmbeddedWasm = false;
   let disposed = false;
 
   validateOptionalWasmUrl(clientOptions.wasmUrl);
 
-  const recordWarmedKey = (key: PumpkinWasmKey) => {
+  const recordWarmedKey = (key: string) => {
     warmedWasmKeys.delete(key);
     warmedWasmKeys.add(key);
     while (warmedWasmKeys.size > 4) {
@@ -193,7 +191,7 @@ export function createPumpkinWorkerClient(
 
   const terminateWorker = () => {
     warmedWasmKeys.clear();
-    workerSyncedBinary = null;
+    workerHasEmbeddedWasm = false;
     if (worker) {
       worker.onmessage = null;
       worker.onerror = null;
@@ -437,18 +435,15 @@ export function createPumpkinWorkerClient(
         if (next.wasmUrl !== undefined) {
           message.wasmUrl = next.wasmUrl;
         }
-        let nextSyncedBinary = workerSyncedBinary;
-        if (next.wasmBinary !== null) {
-          if (workerSyncedBinary !== next.wasmBinary) {
-            message.wasmBinary = next.wasmBinary;
-            nextSyncedBinary = next.wasmBinary;
-          }
-        } else if (workerSyncedBinary !== null) {
-          message.wasmBinary = null;
-          nextSyncedBinary = null;
+        let sendingEmbeddedWasm = false;
+        if (next.embeddedWasmBinary !== null && !workerHasEmbeddedWasm) {
+          message.embeddedWasmBinary = next.embeddedWasmBinary;
+          sendingEmbeddedWasm = true;
         }
         w.postMessage(message);
-        workerSyncedBinary = nextSyncedBinary;
+        if (sendingEmbeddedWasm) {
+          workerHasEmbeddedWasm = true;
+        }
       } catch (err) {
         if (activeTask === next) {
           terminateWorker();
@@ -460,31 +455,47 @@ export function createPumpkinWorkerClient(
   };
 
   const resolveTarget = (
-    paramUrl?: string | null
+    paramUrl: string | null | undefined,
+    latchIfUnlatched: boolean
   ): {
     wasmUrl: string | null | undefined;
-    wasmBinary: Uint8Array | WebAssembly.Module | null;
-    cacheKey: PumpkinWasmKey;
+    embeddedWasmBinary: Uint8Array | null;
+    cacheKey: string | null;
   } => {
+    const defaultSource = latchIfUnlatched
+      ? latchDefaultWasmSource("pumpkin")
+      : peekLatchedDefaultWasmSource("pumpkin");
+    const embeddedWasmBinary =
+      defaultSource?.kind === "embedded" ? defaultSource.bytes : null;
+    const defaultKey = defaultSource
+      ? defaultSource.kind === "embedded"
+        ? "__embedded__"
+        : "__bundled__"
+      : null;
+
     if (paramUrl !== undefined) {
       validateOptionalWasmUrl(paramUrl);
-      return { wasmUrl: paramUrl, wasmBinary: null, cacheKey: paramUrl ?? "__bundled__" };
+      return {
+        wasmUrl: paramUrl,
+        embeddedWasmBinary,
+        cacheKey: paramUrl !== null ? `url:${paramUrl}` : defaultKey,
+      };
     }
     if (clientOptions.wasmUrl !== undefined) {
       validateOptionalWasmUrl(clientOptions.wasmUrl);
       return {
         wasmUrl: clientOptions.wasmUrl,
-        wasmBinary: null,
-        cacheKey: clientOptions.wasmUrl ?? "__bundled__",
+        embeddedWasmBinary,
+        cacheKey: clientOptions.wasmUrl !== null ? `url:${clientOptions.wasmUrl}` : defaultKey,
       };
-    }
-    const binary = getPumpkinWasmBinary();
-    if (binary !== null) {
-      return { wasmUrl: undefined, wasmBinary: binary, cacheKey: binary };
     }
     const globalUrl = getPumpkinWasmUrl();
     validateOptionalWasmUrl(globalUrl);
-    return { wasmUrl: globalUrl, wasmBinary: null, cacheKey: globalUrl ?? "__bundled__" };
+    return {
+      wasmUrl: globalUrl,
+      embeddedWasmBinary,
+      cacheKey: globalUrl !== null ? `url:${globalUrl}` : defaultKey,
+    };
   };
 
   const enqueueTask = <T>(
@@ -503,14 +514,14 @@ export function createPumpkinWorkerClient(
       if (options?.signal?.aborted) {
         return Promise.resolve(buildAbortedCheckResult(performance.now()));
       }
-      const target = resolveTarget(params.wasmUrl);
+      const target = resolveTarget(params.wasmUrl, true);
       return enqueueTask<PumpkinCheckResponsePayload>((resolve, reject) => ({
         id: nextRequestId++,
         type: "check",
         requestJson: params.requestJson,
         wasmUrl: target.wasmUrl,
-        wasmBinary: target.wasmBinary,
-        cacheKey: target.cacheKey,
+        embeddedWasmBinary: target.embeddedWasmBinary,
+        cacheKey: target.cacheKey!,
         signal: options?.signal,
         startTimeMs: performance.now(),
         lastIncumbent: null,
@@ -525,14 +536,14 @@ export function createPumpkinWorkerClient(
       if (options?.signal?.aborted) {
         return Promise.resolve(buildAbortedSolveResult(performance.now(), null));
       }
-      const target = resolveTarget(params.wasmUrl);
+      const target = resolveTarget(params.wasmUrl, true);
       return enqueueTask<PumpkinSolveResponsePayload>((resolve, reject) => ({
         id: nextRequestId++,
         type: "solve",
         requestJson: params.requestJson,
         wasmUrl: target.wasmUrl,
-        wasmBinary: target.wasmBinary,
-        cacheKey: target.cacheKey,
+        embeddedWasmBinary: target.embeddedWasmBinary,
+        cacheKey: target.cacheKey!,
         signal: options?.signal,
         onProgress: options?.onProgress,
         startTimeMs: performance.now(),
@@ -542,11 +553,11 @@ export function createPumpkinWorkerClient(
       }));
     },
     isWarmed(wasmUrl) {
-      return (
-        !disposed &&
-        worker !== null &&
-        warmedWasmKeys.has(resolveTarget(wasmUrl).cacheKey)
-      );
+      if (disposed || worker === null) {
+        return false;
+      }
+      const { cacheKey } = resolveTarget(wasmUrl, false);
+      return cacheKey !== null && warmedWasmKeys.has(cacheKey);
     },
     dispose() {
       disposed = true;

@@ -1,13 +1,134 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
+import {
+  HIGHS_EMBEDDED_WASM_COMPAT_ID,
+  PUMPKIN_EMBEDDED_WASM_COMPAT_ID,
+  type EmbeddedWasmSolver,
+} from "../src/modeler/solvers/embedded-wasm.js";
 
 const wasm = () => readFileSync(new URL("../public/solvers/highs.wasm", import.meta.url));
 const license = () => readFileSync(new URL("../public/solvers/highs.wasm.LICENSE", import.meta.url));
 const runtimeJs = () => readFileSync(new URL("../src/modeler/solvers/highs/runtime.js", import.meta.url));
 const pumpkinWasm = () => readFileSync(new URL("../public/solvers/pumpkin.wasm", import.meta.url));
 const pumpkinLicense = () => readFileSync(new URL("../public/solvers/pumpkin.wasm.LICENSE", import.meta.url));
+const pumpkinRuntimeJs = () => readFileSync(new URL("../src/modeler/solvers/pumpkin/runtime.js", import.meta.url));
 const z3Js = () => readFileSync(new URL("./z3-built.js", import.meta.resolve("z3-solver")));
 const z3Wasm = () => readFileSync(new URL("./z3-built.wasm", import.meta.resolve("z3-solver")));
+
+function sha256Hex(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function verifyAndResolveSolverCompatId(solver: EmbeddedWasmSolver, wasmBytes: Buffer): string {
+  const configFile = solver === "highs" ? "../highs.config.json" : "../pumpkin.config.json";
+  const config = JSON.parse(readFileSync(new URL(configFile, import.meta.url), "utf8")) as {
+    version: string;
+    wasm: { sha256: string };
+    runtime: { sha256: string };
+  };
+  const runtimeBytes = solver === "highs" ? runtimeJs() : pumpkinRuntimeJs();
+  const actualWasmSha = sha256Hex(wasmBytes);
+  const actualRuntimeSha = sha256Hex(runtimeBytes);
+
+  if (actualWasmSha !== config.wasm.sha256) {
+    throw new Error(
+      `[WaSHI] ${solver}.wasm SHA-256 (${actualWasmSha}) does not match ${configFile} (${config.wasm.sha256}).`
+    );
+  }
+  if (actualRuntimeSha !== config.runtime.sha256) {
+    throw new Error(
+      `[WaSHI] ${solver}/runtime.js SHA-256 (${actualRuntimeSha}) does not match ${configFile} (${config.runtime.sha256}).`
+    );
+  }
+
+  const computedCompatId = `${config.version}:${actualWasmSha.slice(0, 16)}:${actualRuntimeSha.slice(0, 16)}`;
+  const expectedCompatId =
+    solver === "highs" ? HIGHS_EMBEDDED_WASM_COMPAT_ID : PUMPKIN_EMBEDDED_WASM_COMPAT_ID;
+  if (computedCompatId !== expectedCompatId) {
+    throw new Error(
+      `[WaSHI] ${solver} embedded WASM compatId (${computedCompatId}) does not match src/modeler/solvers/embedded-wasm.ts (${expectedCompatId}).`
+    );
+  }
+  return expectedCompatId;
+}
+
+/**
+ * Builds a strict-safe, zero-import/export IIFE script that registers a solver's
+ * embedded WASM binary on its compatibility-scoped `Symbol.for(...)` slot.
+ * Valid both as a classic `<script>` tag and as an ES module side-effect import.
+ */
+export function buildInlineWasmPackSource(
+  solver: EmbeddedWasmSolver,
+  compatId: string,
+  wasmBytes: Uint8Array | Buffer
+): string {
+  if (
+    wasmBytes.byteLength < 8 ||
+    wasmBytes[0] !== 0x00 ||
+    wasmBytes[1] !== 0x61 ||
+    wasmBytes[2] !== 0x73 ||
+    wasmBytes[3] !== 0x6d
+  ) {
+    throw new Error(`[WaSHI] Invalid ${solver} WASM bytes passed to buildInlineWasmPackSource.`);
+  }
+  const b64 = Buffer.from(wasmBytes.buffer, wasmBytes.byteOffset, wasmBytes.byteLength).toString(
+    "base64"
+  );
+  return (
+    `(() => {\n` +
+    `  "use strict";\n` +
+    `  const solver = ${JSON.stringify(solver)};\n` +
+    `  const compatId = ${JSON.stringify(compatId)};\n` +
+    `  const key = Symbol.for(\`washi.embeddedWasm.\${solver}.\${compatId}\`);\n` +
+    `  const existing = globalThis[key];\n` +
+    `  if (existing !== undefined) {\n` +
+    `    if (\n` +
+    `      typeof existing === "object" &&\n` +
+    `      existing !== null &&\n` +
+    `      existing.solver === solver &&\n` +
+    `      existing.compatId === compatId &&\n` +
+    `      typeof existing.getBytes === "function"\n` +
+    `    ) {\n` +
+    `      return;\n` +
+    `    }\n` +
+    `    throw new Error(\n` +
+    `      \`[WaSHI] Cannot register inline WASM pack for "\${solver}" (\${compatId}): global slot is already occupied by an incompatible value.\`\n` +
+    `    );\n` +
+    `  }\n` +
+    `  let b64 = ${JSON.stringify(b64)};\n` +
+    `  let cached = null;\n` +
+    `  const decode = (encoded) => {\n` +
+    `    if (typeof Uint8Array.fromBase64 === "function") {\n` +
+    `      return Uint8Array.fromBase64(encoded);\n` +
+    `    }\n` +
+    `    const bin = atob(encoded);\n` +
+    `    const out = new Uint8Array(bin.length);\n` +
+    `    for (let i = 0; i < bin.length; i++) {\n` +
+    `      out[i] = bin.charCodeAt(i);\n` +
+    `    }\n` +
+    `    return out;\n` +
+    `  };\n` +
+    `  const provider = Object.freeze({\n` +
+    `    solver,\n` +
+    `    compatId,\n` +
+    `    getBytes() {\n` +
+    `      if (cached === null) {\n` +
+    `        cached = decode(b64);\n` +
+    `        b64 = "";\n` +
+    `      }\n` +
+    `      return cached.slice();\n` +
+    `    },\n` +
+    `  });\n` +
+    `  Object.defineProperty(globalThis, key, {\n` +
+    `    value: provider,\n` +
+    `    writable: false,\n` +
+    `    enumerable: false,\n` +
+    `    configurable: false,\n` +
+    `  });\n` +
+    `})();\n`
+  );
+}
 
 function isSolversIndexImporter(importer?: string): boolean {
   if (!importer) return false;
@@ -301,22 +422,24 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
     generateBundle() {
       if (target === "highs" && format === "es") {
         const highsWasmBytes = wasm();
+        const compatId = verifyAndResolveSolverCompatId("highs", highsWasmBytes);
         this.emitFile({ type: "asset", fileName: "highs.wasm", source: highsWasmBytes });
         this.emitFile({ type: "asset", fileName: "highs.wasm.LICENSE", source: license() });
         this.emitFile({
           type: "asset",
-          fileName: "highs-wasm-inline.js",
-          source: `export default ${JSON.stringify(highsWasmBytes.toString("base64"))};\n`,
+          fileName: "highs-inline.js",
+          source: buildInlineWasmPackSource("highs", compatId, highsWasmBytes),
         });
       }
       if (target === "pumpkin" && format === "es") {
         const pumpkinWasmBytes = pumpkinWasm();
+        const compatId = verifyAndResolveSolverCompatId("pumpkin", pumpkinWasmBytes);
         this.emitFile({ type: "asset", fileName: "pumpkin.wasm", source: pumpkinWasmBytes });
         this.emitFile({ type: "asset", fileName: "pumpkin.wasm.LICENSE", source: pumpkinLicense() });
         this.emitFile({
           type: "asset",
-          fileName: "pumpkin-wasm-inline.js",
-          source: `export default ${JSON.stringify(pumpkinWasmBytes.toString("base64"))};\n`,
+          fileName: "pumpkin-inline.js",
+          source: buildInlineWasmPackSource("pumpkin", compatId, pumpkinWasmBytes),
         });
       }
       if (target === "z3" && format === "es") {

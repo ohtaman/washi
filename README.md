@@ -218,7 +218,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **CSP-restricted single-file pages (`connect-src 'none'`)**: If your host allows CDN ES module `import()` (`script-src`) but blocks `.wasm` `fetch()`, import the separate inline base64 entry points (`solvers/highs-wasm-inline.js` / `solvers/pumpkin-wasm-inline.js`) and pass the decoded bytes to `setHighsWasmBinary()` / `setPumpkinWasmBinary()`. See the [Runtime Environments & Deployment Guide](https://washi.ohtaman.dev/getting-started/runtimes#csp-fetch-free).
+> **CSP-restricted single-file pages (`connect-src 'none'`)**: If your host allows CDN scripts (`script-src`) but blocks `.wasm` `fetch()`, load the self-registering inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable as either an ES module `import` or a classic `<script>` tag) before your first `solve()` / `check()` call, with no base64 decoding or setter boilerplate. Pass `{ useWorker: false }` if Workers/`blob:` are blocked. See the [Runtime Environments & Deployment Guide](https://washi.ohtaman.dev/getting-started/runtimes#csp-fetch-free).
 
 > [!NOTE]
 > **Z3 in the Browser**: Because Z3's WebAssembly build uses `SharedArrayBuffer`, browsers require a **Secure Context** (`HTTPS` or `localhost`) and Cross-Origin Isolation headers (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`). See the [Cross-Origin Isolation Guide](https://washi.ohtaman.dev/getting-started/cross-origin) and [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md). **HiGHS**, **Pumpkin**, and **GLPK** work without Cross-Origin Isolation headers.

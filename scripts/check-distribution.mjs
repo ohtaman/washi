@@ -369,15 +369,18 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
   const browserRoot = path.join(packageRoot, "dist/browser");
   const libRoot = path.join(packageRoot, "dist/lib");
 
-  // 1. Verify inline entry points and type declaration exist in tarball
-  const highsInlinePath = path.join(browserRoot, "solvers/highs-wasm-inline.js");
-  const pumpkinInlinePath = path.join(browserRoot, "solvers/pumpkin-wasm-inline.js");
-  const inlineDtsPath = path.join(packageRoot, "dist/types/modeler/solvers/wasm-inline.d.ts");
-  assert(existsSync(highsInlinePath), "npm tarball missing dist/browser/solvers/highs-wasm-inline.js");
-  assert(existsSync(pumpkinInlinePath), "npm tarball missing dist/browser/solvers/pumpkin-wasm-inline.js");
-  assert(existsSync(inlineDtsPath), "npm tarball missing dist/types/modeler/solvers/wasm-inline.d.ts");
+  // 1. Verify inline pack entry points and type declaration exist in tarball (and obsolete #518 files are absent)
+  const highsInlinePath = path.join(browserRoot, "solvers/highs-inline.js");
+  const pumpkinInlinePath = path.join(browserRoot, "solvers/pumpkin-inline.js");
+  const inlineDtsPath = path.join(packageRoot, "dist/types/modeler/solvers/inline-pack.d.ts");
+  assert(existsSync(highsInlinePath), "npm tarball missing dist/browser/solvers/highs-inline.js");
+  assert(existsSync(pumpkinInlinePath), "npm tarball missing dist/browser/solvers/pumpkin-inline.js");
+  assert(existsSync(inlineDtsPath), "npm tarball missing dist/types/modeler/solvers/inline-pack.d.ts");
+  assert(!existsSync(path.join(browserRoot, "solvers/highs-wasm-inline.js")), "obsolete highs-wasm-inline.js still shipped");
+  assert(!existsSync(path.join(browserRoot, "solvers/pumpkin-wasm-inline.js")), "obsolete pumpkin-wasm-inline.js still shipped");
+  assert(!existsSync(path.join(packageRoot, "dist/types/modeler/solvers/wasm-inline.d.ts")), "obsolete wasm-inline.d.ts still shipped");
 
-  // 2. Verify default loaders and library builds do NOT reference inline entry points
+  // 2. Verify default loaders and library builds do NOT reference inline packs, and removed binary setters are absent
   const filesToInspect = [
     path.join(browserRoot, "washi.js"),
     path.join(browserRoot, "washi.min.js"),
@@ -395,18 +398,39 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
   for (const filePath of filesToInspect) {
     const code = await readFile(filePath, "utf8");
     assert(
-      !code.includes("highs-wasm-inline") && !code.includes("pumpkin-wasm-inline"),
-      `Default bundle ${filePath} must not reference *-wasm-inline`
+      !code.includes("highs-inline") &&
+        !code.includes("pumpkin-inline") &&
+        !code.includes("highs-wasm-inline") &&
+        !code.includes("pumpkin-wasm-inline"),
+      `Default bundle ${filePath} must not reference *-inline packs`
     );
   }
-  console.log("PASS npm tarball: inline wasm entry points exist and are isolated from default loaders");
 
-  // 3. Execute browser ESM bundles in VM with fetch() unconditionally blocked (connect-src 'none')
+  for (const modUrl of [
+    `file://${libRoot}/washi.js`,
+    `file://${libRoot}/solvers/highs.js`,
+    `file://${libRoot}/solvers/pumpkin.js`,
+  ]) {
+    const mod = await import(modUrl);
+    for (const removedApi of [
+      "setHighsWasmBinary",
+      "getHighsWasmBinary",
+      "setPumpkinWasmBinary",
+      "getPumpkinWasmBinary",
+      "latchDefaultWasmSource",
+      "peekLatchedDefaultWasmSource",
+      "bindWorkerEmbeddedWasm",
+    ]) {
+      assert.equal(mod[removedApi], undefined, `${modUrl} must not export ${removedApi}`);
+    }
+  }
+  console.log("PASS npm tarball: inline wasm packs exist, are isolated from default loaders, and expose zero binary setters");
+
+  // 3. Execute browser ESM and Classic <script> IIFE bundles in VM with fetch() unconditionally blocked (connect-src 'none')
   const origin = "http://distribution.test";
   const base = "/factory/";
-  const entryUrl = `${origin}${base}washi.js`;
-  const resolveFile = (url) => {
-    const parsed = new URL(url, entryUrl);
+  const resolveFile = (url, baseUrl) => {
+    const parsed = new URL(url, baseUrl);
     assert.equal(parsed.origin, origin, `unexpected external request: ${url}`);
     assert(parsed.pathname.startsWith(base));
     return path.join(browserRoot, parsed.pathname.slice(base.length));
@@ -428,11 +452,15 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
       context.postMessage = (data) => deliver({ data });
     } else {
       context.window = context;
+      context.document = {
+        baseURI: `${origin}${base}index.html`,
+        currentScript: { src: `${origin}${base}washi.min.js`, tagName: "SCRIPT" },
+      };
       context.Worker = class {
         constructor(workerUrl) {
           this.ready = makeContext(String(workerUrl), true, (event) => this.onmessage?.(event))
             .then(async (workerContext) => {
-              const code = await readFile(resolveFile(workerUrl), "utf8");
+              const code = await readFile(resolveFile(workerUrl, url), "utf8");
               if (/^import\s/m.test(code)) await workerContext.loadModule(String(workerUrl));
               else vm.runInContext(code, workerContext);
               return workerContext;
@@ -448,7 +476,7 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
     const modules = new Map();
     async function getModule(moduleUrl) {
       if (!modules.has(moduleUrl)) modules.set(moduleUrl, (async () => {
-        const mod = new vm.SourceTextModule(await readFile(resolveFile(moduleUrl), "utf8"), {
+        const mod = new vm.SourceTextModule(await readFile(resolveFile(moduleUrl, url), "utf8"), {
           context, identifier: moduleUrl,
           initializeImportMeta(meta) { meta.url = moduleUrl; },
           importModuleDynamically: async (specifier, referrer) => {
@@ -470,51 +498,109 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
     return context;
   };
 
-  const context = await makeContext(entryUrl);
-  const [washiMod, highsMod, highsInlineMod, pumpkinMod, pumpkinInlineMod] = await Promise.all([
-    context.loadModule(entryUrl),
-    context.loadModule(`${origin}${base}solvers/highs.js`),
-    context.loadModule(`${origin}${base}solvers/highs-wasm-inline.js`),
-    context.loadModule(`${origin}${base}solvers/pumpkin.js`),
-    context.loadModule(`${origin}${base}solvers/pumpkin-wasm-inline.js`),
-  ]);
+  async function runFetchFreeSuite(washiApi, label) {
+    for (const useWorker of [false, true]) {
+      const m = new washiApi.Model(`VmInlineHighs_${label}_${useWorker}`, { sense: "Maximize" });
+      const x = m.integer("x", { lb: 0 });
+      const y = m.integer("y", { lb: 0 });
+      m.objective(washiApi.maximize(washiApi.expr`30 * ${x} + 50 * ${y}`));
+      m.constraint(washiApi.expr`${x} + 2 * ${y} <= 40`);
+      m.constraint(washiApi.expr`2 * ${x} + ${y} <= 50`);
+      const status = await timeout(m.solve({ useWorker }));
+      assert.equal(status, "Optimal");
+      assert.equal(m.objectiveValue, 1100);
+      assert.equal(x.value, 20);
+      assert.equal(y.value, 10);
 
-  const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  highsMod.setHighsWasmBinary(decodeB64(highsInlineMod.default));
-  pumpkinMod.setPumpkinWasmBinary(decodeB64(pumpkinInlineMod.default));
+      const pOpt = new washiApi.Model(`VmInlinePumpkin_${label}_${useWorker}`, { solver: "pumpkin" });
+      const px = pOpt.integer("px", { lb: 0, ub: 10 });
+      pOpt.constraint(washiApi.expr`${px} <= 6`);
+      pOpt.objective(washiApi.maximize(washiApi.expr`10 * ${px}`));
+      assert.equal(await timeout(pOpt.solve({ useWorker })), "Optimal");
+      assert.equal(pOpt.objectiveValue, 60);
+      assert.equal(px.value, 6);
 
-  for (const useWorker of [false, true]) {
-    const m = new washiMod.Model("VmInlineHighs", { sense: "Maximize" });
-    const x = m.integer("x", { lb: 0 });
-    const y = m.integer("y", { lb: 0 });
-    m.objective(washiMod.maximize(washiMod.expr`30 * ${x} + 50 * ${y}`));
-    m.constraint(washiMod.expr`${x} + 2 * ${y} <= 40`);
-    m.constraint(washiMod.expr`2 * ${x} + ${y} <= 50`);
-    const status = await timeout(m.solve({ useWorker }));
-    assert.equal(status, "Optimal");
-    assert.equal(m.objectiveValue, 1100);
-    assert.equal(x.value, 20);
-    assert.equal(y.value, 10);
-
-    const pOpt = new washiMod.Model("VmInlinePumpkin", { solver: "pumpkin" });
-    const px = pOpt.integer("px", { lb: 0, ub: 10 });
-    pOpt.constraint(washiMod.expr`${px} <= 6`);
-    pOpt.objective(washiMod.maximize(washiMod.expr`10 * ${px}`));
-    assert.equal(await timeout(pOpt.solve({ useWorker })), "Optimal");
-    assert.equal(pOpt.objectiveValue, 60);
-    assert.equal(px.value, 6);
-
-    const pChk = new washiMod.Model("VmInlinePumpkinCheck", { solver: "pumpkin" });
-    const pa = pChk.bool("pa");
-    pChk.constraint(pa, "must_pa");
-    pChk.constraint(pa.not(), "forbid_pa");
-    const chkRes = await timeout(pChk.check({ useWorker }));
-    assert.equal(chkRes.status, "Unsat");
-    assert(chkRes.unsatCore?.includes("must_pa") && chkRes.unsatCore?.includes("forbid_pa"));
+      const pChk = new washiApi.Model(`VmInlinePumpkinCheck_${label}_${useWorker}`, { solver: "pumpkin" });
+      const pa = pChk.bool("pa");
+      pChk.constraint(pa, "must_pa");
+      pChk.constraint(pa.not(), "forbid_pa");
+      const chkRes = await timeout(pChk.check({ useWorker }));
+      assert.equal(chkRes.status, "Unsat");
+      assert(chkRes.unsatCore?.includes("must_pa") && chkRes.unsatCore?.includes("forbid_pa"));
+    }
   }
 
-  assert.equal(fetchCalls, 0, `Expected zero fetch() calls in inline binary mode, got ${fetchCalls}`);
-  console.log("PASS fetch-free VM: HiGHS & Pumpkin inline entry points solve & check in main-thread and worker mode with zero fetch()");
+  const highsInlineCode = await readFile(highsInlinePath, "utf8");
+  const pumpkinInlineCode = await readFile(pumpkinInlinePath, "utf8");
+  const washiMinCode = await readFile(path.join(browserRoot, "washi.min.js"), "utf8");
+
+  // 3a. ESM core-then-pack and pack-then-core
+  for (const order of ["core-first", "pack-first"]) {
+    const context = await makeContext(`${origin}${base}washi.js`);
+    let washiMod;
+    if (order === "core-first") {
+      washiMod = await context.loadModule(`${origin}${base}washi.js`);
+      await context.loadModule(`${origin}${base}solvers/highs-inline.js`);
+      await context.loadModule(`${origin}${base}solvers/pumpkin-inline.js`);
+    } else {
+      await context.loadModule(`${origin}${base}solvers/highs-inline.js`);
+      await context.loadModule(`${origin}${base}solvers/pumpkin-inline.js`);
+      washiMod = await context.loadModule(`${origin}${base}washi.js`);
+    }
+    assert.equal(washiMod.setHighsWasmBinary, undefined);
+    assert.equal(washiMod.setPumpkinWasmBinary, undefined);
+    await runFetchFreeSuite(washiMod, `esm_${order}`);
+  }
+
+  // 3b. Classic IIFE core-then-pack, pack-then-core, and duplicate pack idempotency
+  for (const order of ["core-first", "pack-first"]) {
+    const context = await makeContext(`${origin}${base}washi.min.js`);
+    if (order === "core-first") {
+      vm.runInContext(washiMinCode, context);
+      vm.runInContext(highsInlineCode, context);
+      vm.runInContext(pumpkinInlineCode, context);
+      // Duplicate registration must be idempotent
+      vm.runInContext(highsInlineCode, context);
+      vm.runInContext(pumpkinInlineCode, context);
+    } else {
+      vm.runInContext(highsInlineCode, context);
+      vm.runInContext(pumpkinInlineCode, context);
+      vm.runInContext(washiMinCode, context);
+    }
+    assert.equal(context.Washi.setHighsWasmBinary, undefined);
+    assert.equal(context.Washi.setPumpkinWasmBinary, undefined);
+    await runFetchFreeSuite(context.Washi, `iife_${order}`);
+  }
+  assert.equal(fetchCalls, 0, `Expected zero fetch() calls in inline pack mode, got ${fetchCalls}`);
+
+  // 3c. Late registration after first initialization must stay latched to URL on both main thread and Worker
+  {
+    const lateCtx = await makeContext(`${origin}${base}washi.js`);
+    const washiMod = await lateCtx.loadModule(`${origin}${base}washi.js`);
+    const mh1 = new washiMod.Model("LateHighs1");
+    const hx1 = mh1.continuous("x", { lb: 0, ub: 5 });
+    mh1.objective(washiMod.maximize(hx1));
+    await assert.rejects(timeout(mh1.solve({ useWorker: false })), /fetch\(\) blocked/);
+
+    const mp1 = new washiMod.Model("LatePumpkin1", { solver: "pumpkin" });
+    mp1.constraint(mp1.bool("a"));
+    await assert.rejects(timeout(mp1.check({ useWorker: false })), /fetch\(\) blocked/);
+
+    await lateCtx.loadModule(`${origin}${base}solvers/highs-inline.js`);
+    await lateCtx.loadModule(`${origin}${base}solvers/pumpkin-inline.js`);
+
+    for (const useWorker of [false, true]) {
+      const mh2 = new washiMod.Model(`LateHighs2_${useWorker}`);
+      const hx2 = mh2.continuous("x", { lb: 0, ub: 5 });
+      mh2.objective(washiMod.maximize(hx2));
+      await assert.rejects(timeout(mh2.solve({ useWorker })), /fetch\(\) blocked/);
+
+      const mp2 = new washiMod.Model(`LatePumpkin2_${useWorker}`, { solver: "pumpkin" });
+      mp2.constraint(mp2.bool("a"));
+      await assert.rejects(timeout(mp2.check({ useWorker })), /fetch\(\) blocked/);
+    }
+  }
+  console.log("PASS fetch-free VM: HiGHS & Pumpkin inline packs solve & check in ESM and Classic IIFE (both load orders, main-thread & worker, zero fetch, and late-load latching)");
 }
 
 let failed = false;
@@ -1148,8 +1234,47 @@ try {
 
       await checkBrowserRegressions({ browser, serve, fixture, browserRoot: path.join(packageRoot, "dist/browser") });
 
-      // Test real Chromium strict CSP (script-src CDN + 'wasm-unsafe-eval', worker-src blob:, connect-src 'none')
-      const cspHtml = `<!doctype html><html><body><script type="module">
+      // Test real Chromium strict CSP across ESM and Classic <script> (with and without Workers/Blob URLs)
+      const cspRunnerFn = `async (washiApi, workerModes) => {
+        const results = [];
+        for (const useWorker of workerModes) {
+          const mh = new washiApi.Model("CspHighs");
+          const x = mh.integer("x", { lb: 0 });
+          const y = mh.integer("y", { lb: 0 });
+          mh.objective(washiApi.maximize(washiApi.expr\\\`30 * \\\${x} + 50 * \\\${y}\\\`));
+          mh.constraint(washiApi.expr\\\`\\\${x} + 2 * \\\${y} <= 40\\\`);
+          mh.constraint(washiApi.expr\\\`2 * \\\${x} + \\\${y} <= 50\\\`);
+          const hStatus = await mh.solve({ useWorker });
+
+          const mp = new washiApi.Model("CspPumpkin", { solver: "pumpkin" });
+          const px = mp.integer("px", { lb: 0, ub: 10 });
+          mp.constraint(washiApi.expr\\\`\\\${px} <= 6\\\`);
+          mp.objective(washiApi.maximize(washiApi.expr\\\`10 * \\\${px}\\\`));
+          const pStatus = await mp.solve({ useWorker });
+
+          const mc = new washiApi.Model("CspPumpkinCheck", { solver: "pumpkin" });
+          const a = mc.bool("a");
+          mc.constraint(a, "must_a");
+          mc.constraint(a.not(), "forbid_a");
+          const pChk = await mc.check({ useWorker });
+
+          results.push({
+            useWorker,
+            hStatus,
+            hObj: mh.objectiveValue,
+            hx: x.value,
+            hy: y.value,
+            pStatus,
+            pObj: mp.objectiveValue,
+            px: px.value,
+            pCheckStatus: pChk.status,
+            pUnsatCore: pChk.unsatCore,
+          });
+        }
+        return results;
+      }`;
+
+      const cspTrackScript = `
         window.__cspViolations = [];
         document.addEventListener("securitypolicyviolation", (ev) => {
           window.__cspViolations.push({
@@ -1157,100 +1282,150 @@ try {
             blockedURI: ev.blockedURI,
           });
         });
-        window.runStrictCspInline = async () => {
-          const base = "${cdn}/factory/";
-          const [washi, highs, highsInline, pumpkin, pumpkinInline] = await Promise.all([
-            import(base + "washi.js"),
-            import(base + "solvers/highs.js"),
-            import(base + "solvers/highs-wasm-inline.js"),
-            import(base + "solvers/pumpkin.js"),
-            import(base + "solvers/pumpkin-wasm-inline.js"),
-          ]);
-          const decodeB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-          highs.setHighsWasmBinary(decodeB64(highsInline.default));
-          pumpkin.setPumpkinWasmBinary(decodeB64(pumpkinInline.default));
+      `;
 
-          const results = [];
-          for (const useWorker of [false, true]) {
-            const mh = new washi.Model("CspHighs");
-            const x = mh.integer("x", { lb: 0 });
-            const y = mh.integer("y", { lb: 0 });
-            mh.objective(washi.maximize(washi.expr\`30 * \${x} + 50 * \${y}\`));
-            mh.constraint(washi.expr\`\${x} + 2 * \${y} <= 40\`);
-            mh.constraint(washi.expr\`2 * \${x} + \${y} <= 50\`);
-            const hStatus = await mh.solve({ useWorker });
+      const cspTestScenarios = [
+        {
+          label: "ESM core-first (main-thread + worker)",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
+          workerModes: [false, true],
+          forbidBlobs: false,
+          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+            const base = "${cdn}/factory/";
+            const washi = await import(base + "washi.js");
+            await import(base + "solvers/highs-inline.js");
+            await import(base + "solvers/pumpkin-inline.js");
+            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+            window.runStrictCspInline = () => run(washi, [false, true]);
+          </script></body></html>`,
+        },
+        {
+          label: "ESM pack-first (main-thread + worker)",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
+          workerModes: [false, true],
+          forbidBlobs: false,
+          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+            const base = "${cdn}/factory/";
+            await import(base + "solvers/highs-inline.js");
+            await import(base + "solvers/pumpkin-inline.js");
+            const washi = await import(base + "washi.js");
+            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+            window.runStrictCspInline = () => run(washi, [false, true]);
+          </script></body></html>`,
+        },
+        {
+          label: "Classic <script> core-first ultra-strict (connect-src 'none', worker-src 'none')",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          workerModes: [false],
+          forbidBlobs: true,
+          html: `<!doctype html><html><body>
+            <script>${cspTrackScript}</script>
+            <script src="${cdn}/factory/washi.min.js"></script>
+            <script src="${cdn}/factory/solvers/highs-inline.js"></script>
+            <script src="${cdn}/factory/solvers/pumpkin-inline.js"></script>
+            <script>
+              const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+              window.runStrictCspInline = () => run(window.Washi, [false]);
+            </script>
+          </body></html>`,
+        },
+        {
+          label: "Classic <script> pack-first ultra-strict (connect-src 'none', worker-src 'none')",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          workerModes: [false],
+          forbidBlobs: true,
+          html: `<!doctype html><html><body>
+            <script>${cspTrackScript}</script>
+            <script src="${cdn}/factory/solvers/highs-inline.js"></script>
+            <script src="${cdn}/factory/solvers/pumpkin-inline.js"></script>
+            <script src="${cdn}/factory/washi.min.js"></script>
+            <script>
+              const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+              window.runStrictCspInline = () => run(window.Washi, [false]);
+            </script>
+          </body></html>`,
+        },
+        {
+          label: "Classic <script> with Worker CSP (connect-src 'none', worker-src blob:)",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
+          workerModes: [true],
+          forbidBlobs: false,
+          html: `<!doctype html><html><body>
+            <script>${cspTrackScript}</script>
+            <script src="${cdn}/factory/washi.min.js"></script>
+            <script src="${cdn}/factory/solvers/highs-inline.js"></script>
+            <script src="${cdn}/factory/solvers/pumpkin-inline.js"></script>
+            <script>
+              const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+              window.runStrictCspInline = () => run(window.Washi, [true]);
+            </script>
+          </body></html>`,
+        },
+      ];
 
-            const mp = new washi.Model("CspPumpkin", { solver: "pumpkin" });
-            const px = mp.integer("px", { lb: 0, ub: 10 });
-            mp.constraint(washi.expr\`\${px} <= 6\`);
-            mp.objective(washi.maximize(washi.expr\`10 * \${px}\`));
-            const pStatus = await mp.solve({ useWorker });
+      for (const scenario of cspTestScenarios) {
+        const cspServer = createServer((_req, res) => {
+          res.setHeader("Content-Security-Policy", scenario.csp);
+          res.setHeader("Content-Type", "text/html");
+          res.end(scenario.html);
+        });
+        await new Promise((resolve) => cspServer.listen(0, "127.0.0.1", resolve));
+        servers.push(cspServer);
+        const cspSite = `http://127.0.0.1:${cspServer.address().port}`;
 
-            const mc = new washi.Model("CspPumpkinCheck", { solver: "pumpkin" });
-            const a = mc.bool("a");
-            mc.constraint(a, "must_a");
-            mc.constraint(a.not(), "forbid_a");
-            const pChk = await mc.check({ useWorker });
-
-            results.push({
-              useWorker,
-              hStatus,
-              hObj: mh.objectiveValue,
-              hx: x.value,
-              hy: y.value,
-              pStatus,
-              pObj: mp.objectiveValue,
-              px: px.value,
-              pCheckStatus: pChk.status,
-              pUnsatCore: pChk.unsatCore,
-            });
-          }
-          return results;
-        };
-      </script></body></html>`;
-      const cspServer = createServer((_req, res) => {
-        res.setHeader(
-          "Content-Security-Policy",
-          `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`
-        );
-        res.setHeader("Content-Type", "text/html");
-        res.end(cspHtml);
-      });
-      await new Promise((resolve) => cspServer.listen(0, "127.0.0.1", resolve));
-      servers.push(cspServer);
-      const cspSite = `http://127.0.0.1:${cspServer.address().port}`;
-
-      const cspCtx = await browser.newContext();
-      const cspPage = await cspCtx.newPage();
-      const cspPageErrors = [];
-      const cspWasmRequests = [];
-      cspPage.on("pageerror", (err) => cspPageErrors.push(err.message));
-      cspPage.on("request", (req) => {
-        if (req.url().endsWith(".wasm")) {
-          cspWasmRequests.push(req.url());
+        const cspCtx = await browser.newContext();
+        const cspPage = await cspCtx.newPage();
+        if (scenario.forbidBlobs) {
+          await cspPage.addInitScript(() => {
+            const origCreate = URL.createObjectURL;
+            URL.createObjectURL = () => {
+              throw new Error("Blob URL creation should not be called when useWorker: false");
+            };
+            window.__origCreateObjectURL = origCreate;
+          });
         }
-      });
-      await cspPage.goto(`${cspSite}/index.html`);
-      await cspPage.waitForFunction(() => typeof window.runStrictCspInline === "function");
-      const cspOutcomes = await timeout(cspPage.evaluate(() => window.runStrictCspInline()), 30_000);
-      const cspViolations = await cspPage.evaluate(() => window.__cspViolations);
-      assert.equal(cspOutcomes.length, 2);
-      for (const r of cspOutcomes) {
-        assert.equal(r.hStatus, "Optimal");
-        assert.equal(r.hObj, 1100);
-        assert.equal(r.hx, 20);
-        assert.equal(r.hy, 10);
-        assert.equal(r.pStatus, "Optimal");
-        assert.equal(r.pObj, 60);
-        assert.equal(r.px, 6);
-        assert.equal(r.pCheckStatus, "Unsat");
-        assert(r.pUnsatCore?.includes("must_a") && r.pUnsatCore?.includes("forbid_a"));
+        const cspPageErrors = [];
+        const cspWasmRequests = [];
+        cspPage.on("pageerror", (err) => cspPageErrors.push(err.message));
+        cspPage.on("request", (req) => {
+          if (req.url().endsWith(".wasm")) {
+            cspWasmRequests.push(req.url());
+          }
+        });
+        await cspPage.goto(`${cspSite}/index.html`);
+        await cspPage.waitForFunction(() => typeof window.runStrictCspInline === "function");
+        const cspOutcomes = await timeout(cspPage.evaluate(() => window.runStrictCspInline()), 30_000);
+        const cspViolations = await cspPage.evaluate(() => window.__cspViolations);
+        assert.equal(cspOutcomes.length, scenario.workerModes.length);
+        for (const r of cspOutcomes) {
+          assert.equal(r.hStatus, "Optimal");
+          assert.equal(r.hObj, 1100);
+          assert.equal(r.hx, 20);
+          assert.equal(r.hy, 10);
+          assert.equal(r.pStatus, "Optimal");
+          assert.equal(r.pObj, 60);
+          assert.equal(r.px, 6);
+          assert.equal(r.pCheckStatus, "Unsat");
+          assert(r.pUnsatCore?.includes("must_a") && r.pUnsatCore?.includes("forbid_a"));
+        }
+        assert.deepEqual(
+          cspWasmRequests,
+          [],
+          `[${scenario.label}] Unexpected .wasm requests: ${JSON.stringify(cspWasmRequests)}`
+        );
+        assert.deepEqual(
+          cspViolations,
+          [],
+          `[${scenario.label}] Unexpected CSP violations: ${JSON.stringify(cspViolations)}`
+        );
+        assert.deepEqual(
+          cspPageErrors,
+          [],
+          `[${scenario.label}] Unexpected page errors: ${JSON.stringify(cspPageErrors)}`
+        );
+        await cspCtx.close();
+        console.log(`PASS Chromium strict CSP (${scenario.label})`);
       }
-      assert.deepEqual(cspWasmRequests, [], `Unexpected .wasm network requests under connect-src 'none': ${JSON.stringify(cspWasmRequests)}`);
-      assert.deepEqual(cspViolations, [], `Unexpected CSP violations: ${JSON.stringify(cspViolations)}`);
-      assert.deepEqual(cspPageErrors, [], `Unexpected page errors under strict CSP: ${JSON.stringify(cspPageErrors)}`);
-      await cspCtx.close();
-      console.log("PASS Chromium strict CSP: HiGHS & Pumpkin inline entry points solve & check under connect-src 'none' (main-thread and worker)");
 
     } finally {
       await browser.close();
