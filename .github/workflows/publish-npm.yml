@@ -49,10 +49,31 @@ jobs:
         env:
           RUN_DISTRIBUTION_BROWSER: "1"
 
+      - name: Determine npm dist-tag
+        id: npm_tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ -n "${RELEASE_TAG}" ] && [ "${RELEASE_TAG}" != "v${PKG_VERSION}" ]; then
+            echo "Release tag ${RELEASE_TAG} does not match package.json version v${PKG_VERSION}" >&2
+            exit 1
+          fi
+          if [[ "${PKG_VERSION}" == *-* ]] || [ "${IS_PRERELEASE}" = "true" ]; then
+            echo "tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish to npm (Dry Run)
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        run: npm publish --dry-run --access public
+        env:
+          NPM_TAG: ${{ steps.npm_tag.outputs.tag }}
+        run: npm publish --dry-run --access public --tag "${NPM_TAG}"
 
       - name: Publish to npm (Trusted Publishing / OIDC)
         if: (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
-        run: npm publish --provenance --access public
+        env:
+          NPM_TAG: ${{ steps.npm_tag.outputs.tag }}
+        run: npm publish --provenance --access public --tag "${NPM_TAG}"
