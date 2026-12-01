@@ -21,6 +21,7 @@ import {
   type CohortWeeklySummary,
   type ConstraintMeta,
   type CourseProfile,
+  type CustomTimetableRule,
   type MovedSessionHint,
   type ProfessorProfile,
   type ProfessorWeeklySummary,
@@ -131,6 +132,19 @@ export function isRoomCompatibleWithCourse(
     }
   }
   return { compatible: true };
+}
+
+function hasSameDayCourseOverride(
+  courseId: string,
+  customRules: ReadonlyArray<CustomTimetableRule>
+): boolean {
+  return customRules.some(
+    (r) =>
+      r.enabled &&
+      (r.kind === "course_same_day" || r.kind === "course_consecutive") &&
+      r.courseId === courseId &&
+      (!r.secondCourseId || r.secondCourseId === courseId)
+  );
 }
 
 /**
@@ -420,14 +434,7 @@ export function buildTimetableWashiModel(
   if (config.forbidSameCourseSameDay) {
     for (const c of courses) {
       if (c.sessionsPerWeek <= 1) continue;
-      const hasSameDayOverride = customRules.some(
-        (r) =>
-          r.enabled &&
-          (r.kind === "course_same_day" || r.kind === "course_consecutive") &&
-          r.courseId === c.id &&
-          (!r.secondCourseId || r.secondCourseId === c.id)
-      );
-      if (hasSameDayOverride) continue;
+      if (hasSameDayCourseOverride(c.id, customRules)) continue;
 
       for (const d of DAYS_OF_WEEK) {
         const dayVars = PERIODS.flatMap((p) => slotVarsByCourse(c.id, d, p));
@@ -1287,7 +1294,7 @@ export async function diagnoseTimetableWithHiGHS(
   options?: { signal?: AbortSignal; timeLimit?: number }
 ): Promise<{ status: "Sat" | "Unsat" | "Unknown"; conflicts: ConstraintMeta[]; rawNames: string[] }> {
   const found = new Map<string, ConstraintMeta>();
-  const timeLimit = options?.timeLimit ?? 1.5;
+  const timeLimit = options?.timeLimit ?? 4.0;
 
   const pass1 = buildTimetableWashiModel(state, {
     elasticWeightMode: "prefer_structural",
@@ -1330,9 +1337,80 @@ export async function diagnoseTimetableWithHiGHS(
   };
 }
 
+function pickArrivingCourseId(
+  candidates: AssignedSession[],
+  day: TimetableDay,
+  prev: WeeklyTimetableSolution | null | undefined,
+  excludeCourseId?: string
+): string | undefined {
+  const prevOnDay = new Set(
+    (prev?.sessions ?? []).filter((s) => s.day === day).map((s) => s.courseId)
+  );
+  const filtered = candidates.filter((s) => !excludeCourseId || s.courseId !== excludeCourseId);
+  const arrived = filtered.find((s) => !prevOnDay.has(s.courseId));
+  return (arrived ?? filtered[0] ?? candidates[0])?.courseId;
+}
+
+function buildRestoredSessionsForDiff(
+  sessions: ReadonlyArray<AssignedSession>,
+  diff: TimetableCellDiff
+): AssignedSession[] {
+  let replaced = false;
+  return sessions.map((s) => {
+    if (
+      !replaced &&
+      s.courseId === diff.courseId &&
+      s.day === diff.nextDay &&
+      s.period === diff.nextPeriod
+    ) {
+      replaced = true;
+      return {
+        ...s,
+        day: diff.prevDay,
+        period: diff.prevPeriod,
+        roomId: diff.prevRoomId,
+      };
+    }
+    return s;
+  });
+}
+
+function isCourseConsecutiveSatisfied(
+  sessions: ReadonlyArray<AssignedSession>,
+  c1Id: string,
+  c2Id: string
+): boolean {
+  const c1Sessions = sessions.filter((s) => s.courseId === c1Id);
+  if (c1Id === c2Id) {
+    return c1Sessions.some((a, i) =>
+      c1Sessions.some(
+        (b, j) => i !== j && a.day === b.day && Math.abs(a.period - b.period) === 1
+      )
+    );
+  }
+  const c2Sessions = sessions.filter((s) => s.courseId === c2Id);
+  return c1Sessions.some((a) =>
+    c2Sessions.some((b) => a.day === b.day && Math.abs(a.period - b.period) === 1)
+  );
+}
+
+function isCourseSameDaySatisfied(
+  sessions: ReadonlyArray<AssignedSession>,
+  c1Id: string,
+  c2Id: string
+): boolean {
+  const c1Sessions = sessions.filter((s) => s.courseId === c1Id);
+  if (c1Id === c2Id) {
+    return DAYS_OF_WEEK.some((d) => c1Sessions.filter((s) => s.day === d).length >= 2);
+  }
+  const c2Sessions = sessions.filter((s) => s.courseId === c2Id);
+  return c1Sessions.some((a) => c2Sessions.some((b) => a.day === b.day));
+}
+
 function diagnoseChangeReason(
   ch: TimetableCellDiff,
   state: TimetableState,
+  prev: WeeklyTimetableSolution | null | undefined,
   next: WeeklyTimetableSolution
 ): TimetableDiffReason {
   const course = state.courses.find((c) => c.id === ch.courseId);
@@ -1407,13 +1485,222 @@ function diagnoseChangeReason(
     }
   }
 
+  // Precompute professor's sessions on prevDay in next
+  const prof = state.professors.find((p) => p.id === course.professorId);
+  const profPrevDaySessions = next.sessions.filter((s) => {
+    if (s.day !== ch.prevDay) return false;
+    const c = state.courses.find((x) => x.id === s.courseId);
+    return c?.professorId === course.professorId;
+  });
+
+  // Check 3D: Professor daily session cap on prevDay
+  if (ch.nextDay !== ch.prevDay) {
+    const customMaxRule = state.customRules.find(
+      (r) => r.enabled && r.kind === "prof_max_daily" && r.professorId === course.professorId
+    );
+    const maxDaily =
+      customMaxRule?.maxDailySessions ??
+      Math.min(
+        prof?.maxSessionsPerDay ?? state.config.maxProfessorSessionsPerDay,
+        state.config.maxProfessorSessionsPerDay
+      );
+    if (profPrevDaySessions.length >= maxDaily) {
+      return {
+        kind: "prof_daily_cap",
+        relatedProfessorId: course.professorId,
+        relatedCourseId: pickArrivingCourseId(profPrevDaySessions, ch.prevDay, prev, ch.courseId),
+        day: ch.prevDay,
+      };
+    }
+  }
+
+  // Check 3E: Professor max consecutive periods on prevDay
+  if (state.config.enforceMaxConsecutivePeriods) {
+    const maxConsec = state.config.maxProfessorConsecutivePeriods;
+    const otherProfSessionsOnPrevDay = profPrevDaySessions.filter(
+      (s) => !(s.courseId === ch.courseId && s.day === ch.nextDay && s.period === ch.nextPeriod)
+    );
+    const occupiedPeriods = new Set(otherProfSessionsOnPrevDay.map((s) => s.period));
+    if (!occupiedPeriods.has(ch.prevPeriod)) {
+      let streak = 1;
+      for (let p = ch.prevPeriod - 1; p >= 1 && occupiedPeriods.has(p as TimetablePeriod); p--) {
+        streak++;
+      }
+      for (let p = ch.prevPeriod + 1; p <= 5 && occupiedPeriods.has(p as TimetablePeriod); p++) {
+        streak++;
+      }
+      if (streak > maxConsec) {
+        const adjSessions = otherProfSessionsOnPrevDay.filter(
+          (s) => Math.abs(s.period - ch.prevPeriod) === 1
+        );
+        const relPool = adjSessions.length > 0 ? adjSessions : otherProfSessionsOnPrevDay;
+        return {
+          kind: "prof_consec_cap",
+          relatedProfessorId: course.professorId,
+          relatedCourseId: pickArrivingCourseId(relPool, ch.prevDay, prev, ch.courseId),
+          day: ch.prevDay,
+        };
+      }
+    }
+  }
+
+  // Check 3F: Cohort daily compulsory/core cap on prevDay
+  if (
+    (course.category === "compulsory" || course.category === "elective_core") &&
+    ch.nextDay !== ch.prevDay
+  ) {
+    for (const cohortId of course.cohorts) {
+      const cohortCorePrevDay = next.sessions.filter((s) => {
+        if (s.day !== ch.prevDay) return false;
+        const c = state.courses.find((x) => x.id === s.courseId);
+        return (
+          c &&
+          c.cohorts.includes(cohortId) &&
+          (c.category === "compulsory" || c.category === "elective_core")
+        );
+      });
+      if (cohortCorePrevDay.length >= state.config.maxCohortCompulsoryPerDay) {
+        return {
+          kind: "cohort_daily_cap",
+          relatedCohortId: cohortId,
+          relatedCourseId: pickArrivingCourseId(cohortCorePrevDay, ch.prevDay, prev, ch.courseId),
+          day: ch.prevDay,
+        };
+      }
+    }
+  }
+
+  // Check 3G: Explicit course relation rules, forbid/closure rules, and forbidSameCourseSameDay
+  const prevDayIdx = DAYS_OF_WEEK.indexOf(ch.prevDay);
+  let restoredSessionsCache: AssignedSession[] | null = null;
+  const getRestoredSessions = (): AssignedSession[] => {
+    if (!restoredSessionsCache) {
+      restoredSessionsCache = buildRestoredSessionsForDiff(next.sessions, ch);
+    }
+    return restoredSessionsCache;
+  };
+  const checkCounterfactualRelation = (
+    rule: CustomTimetableRule,
+    isSatisfied: (sessions: ReadonlyArray<AssignedSession>, c1Id: string, c2Id: string) => boolean
+  ): TimetableDiffReason | null => {
+    if (!rule.courseId) return null;
+    const c1 = rule.courseId;
+    const c2 = rule.secondCourseId ?? rule.courseId;
+    if (ch.courseId !== c1 && ch.courseId !== c2) return null;
+    if (
+      isSatisfied(next.sessions, c1, c2) &&
+      !isSatisfied(getRestoredSessions(), c1, c2)
+    ) {
+      return {
+        kind: "course_rule",
+        relatedRuleId: rule.id,
+        relatedCourseId: ch.courseId === c1 ? c2 : c1,
+        day: ch.nextDay,
+      };
+    }
+    return null;
+  };
+  for (const rule of state.customRules) {
+    if (!rule.enabled || rule.isHard === false) continue;
+
+    if (rule.kind === "course_precedence" && rule.courseId && rule.secondCourseId) {
+      if (ch.courseId === rule.courseId) {
+        const c2Sessions = next.sessions.filter((s) => s.courseId === rule.secondCourseId);
+        if (c2Sessions.some((s) => DAYS_OF_WEEK.indexOf(s.day) < prevDayIdx)) {
+          return {
+            kind: "course_rule",
+            relatedRuleId: rule.id,
+            relatedCourseId: rule.secondCourseId,
+            day: ch.prevDay,
+          };
+        }
+      } else if (ch.courseId === rule.secondCourseId) {
+        const c1Sessions = next.sessions.filter((s) => s.courseId === rule.courseId);
+        if (c1Sessions.some((s) => DAYS_OF_WEEK.indexOf(s.day) > prevDayIdx)) {
+          return {
+            kind: "course_rule",
+            relatedRuleId: rule.id,
+            relatedCourseId: rule.courseId,
+            day: ch.prevDay,
+          };
+        }
+      }
+    } else if (rule.kind === "course_no_overlap" && rule.courseId && rule.secondCourseId) {
+      if (ch.courseId === rule.courseId || ch.courseId === rule.secondCourseId) {
+        const otherId = ch.courseId === rule.courseId ? rule.secondCourseId : rule.courseId;
+        const otherAtPrevSlot = next.sessions.some(
+          (s) => s.courseId === otherId && s.day === ch.prevDay && s.period === ch.prevPeriod
+        );
+        if (otherAtPrevSlot) {
+          return {
+            kind: "course_rule",
+            relatedRuleId: rule.id,
+            relatedCourseId: otherId,
+            day: ch.prevDay,
+          };
+        }
+      }
+    } else if (rule.kind === "course_consecutive" && rule.courseId) {
+      const consecReason = checkCounterfactualRelation(rule, isCourseConsecutiveSatisfied);
+      if (consecReason) return consecReason;
+    } else if (rule.kind === "course_same_day" && rule.courseId && ch.nextDay !== ch.prevDay) {
+      const sameDayReason = checkCounterfactualRelation(rule, isCourseSameDaySatisfied);
+      if (sameDayReason) return sameDayReason;
+    } else if (rule.kind === "forbid_slot") {
+      const matchesTarget =
+        rule.courseId === ch.courseId || rule.professorId === course.professorId;
+      const matchesDay = !rule.days || rule.days.length === 0 || rule.days.includes(ch.prevDay);
+      const matchesPeriod =
+        !rule.periods || rule.periods.length === 0 || rule.periods.includes(ch.prevPeriod);
+      if (matchesTarget && matchesDay && matchesPeriod) {
+        return {
+          kind: "course_rule",
+          relatedRuleId: rule.id,
+          day: ch.prevDay,
+        };
+      }
+    } else if (rule.kind === "room_closure") {
+      const matchesRoom = rule.roomId === ch.prevRoomId;
+      const matchesDay = !rule.days || rule.days.length === 0 || rule.days.includes(ch.prevDay);
+      const matchesPeriod =
+        !rule.periods || rule.periods.length === 0 || rule.periods.includes(ch.prevPeriod);
+      if (matchesRoom && matchesDay && matchesPeriod) {
+        return {
+          kind: "course_rule",
+          relatedRuleId: rule.id,
+          relatedRoomId: ch.prevRoomId,
+          day: ch.prevDay,
+        };
+      }
+    }
+  }
+
+  if (
+    state.config.forbidSameCourseSameDay &&
+    course.sessionsPerWeek > 1 &&
+    ch.nextDay !== ch.prevDay &&
+    !hasSameDayCourseOverride(ch.courseId, state.customRules)
+  ) {
+    const otherSessionSamePrevDay = next.sessions.some(
+      (s) => s.courseId === ch.courseId && s.day === ch.prevDay
+    );
+    if (otherSessionSamePrevDay) {
+      return {
+        kind: "course_rule",
+        relatedCourseId: ch.courseId,
+        day: ch.prevDay,
+      };
+    }
+  }
+
   return { kind: "rebalance" };
 }
 
 export function computeTimetableDiff(
   state: TimetableState,
   prev: WeeklyTimetableSolution | null | undefined,
-  next: WeeklyTimetableSolution | null | undefined
+  next: WeeklyTimetableSolution | null | undefined,
+  movedSession?: MovedSessionHint | null
 ): TimetableDiffSummary | null {
   if (!prev || !next) return null;
   const courseMap = new Map(state.courses.map((c) => [c.id, c]));
@@ -1471,6 +1758,38 @@ export function computeTimetableDiff(
       }
     }
 
+    // 2b. Pair explicit drag origin -> destination first so cross-day multi-session drags never swap provenance with a sibling session
+    if (
+      movedSession &&
+      movedSession.toDay &&
+      movedSession.toPeriod &&
+      c.id === movedSession.courseId &&
+      (movedSession.fromDay !== movedSession.toDay || movedSession.fromPeriod !== movedSession.toPeriod)
+    ) {
+      const fromIdx = unmatchedPrev.findIndex(
+        (pS) => pS.day === movedSession.fromDay && pS.period === movedSession.fromPeriod
+      );
+      const toIdx = unmatchedNext.findIndex(
+        (nS) => nS.day === movedSession.toDay && nS.period === movedSession.toPeriod
+      );
+      if (fromIdx !== -1 && toIdx !== -1) {
+        const [pS] = unmatchedPrev.splice(fromIdx, 1);
+        const [nS] = unmatchedNext.splice(toIdx, 1);
+        totalSessions++;
+        changes.push({
+          courseId: c.id,
+          courseTitle: courseMap.get(c.id)?.shortTitle ?? c.id,
+          sessionIndex: diffSeq++,
+          prevDay: pS.day,
+          prevPeriod: pS.period,
+          prevRoomId: pS.roomId,
+          nextDay: nS.day,
+          nextPeriod: nS.period,
+          nextRoomId: nS.roomId,
+        });
+      }
+    }
+
     // 3. Pair any remaining unmatched sessions in chronological order
     unmatchedPrev.sort(sortBySlot);
     unmatchedNext.sort(sortBySlot);
@@ -1497,10 +1816,69 @@ export function computeTimetableDiff(
   if (totalSessions === 0) return null;
 
   for (const ch of changes) {
-    ch.reason = diagnoseChangeReason(ch, state, next);
+    ch.reason = diagnoseChangeReason(ch, state, prev, next);
   }
 
-  const changedSessionsCount = changes.length;
+  // Order changes causally via BFS starting from user_pin (depth 0)
+  const visitedIndices = new Set<number>();
+  const depthByIndex = new Map<number, number>();
+  const reachedCourseIds = new Set<string>();
+  const orderedChanges: TimetableCellDiff[] = [];
+
+  changes.forEach((ch, idx) => {
+    if (ch.reason?.kind === "user_pin") {
+      visitedIndices.add(idx);
+      depthByIndex.set(idx, 0);
+      reachedCourseIds.add(ch.courseId);
+    }
+  });
+
+  if (visitedIndices.size > 0) {
+    let currentDepth = 0;
+    while (visitedIndices.size < changes.length) {
+      const nextWave: number[] = [];
+      changes.forEach((ch, idx) => {
+        if (visitedIndices.has(idx)) return;
+        const relCourse = ch.reason?.relatedCourseId;
+        if (relCourse && reachedCourseIds.has(relCourse)) {
+          nextWave.push(idx);
+        }
+      });
+      if (nextWave.length === 0) break;
+      currentDepth += 1;
+      for (const idx of nextWave) {
+        visitedIndices.add(idx);
+        depthByIndex.set(idx, currentDepth);
+        reachedCourseIds.add(changes[idx].courseId);
+      }
+    }
+    const fallbackDepth = currentDepth + 1;
+    changes.forEach((_ch, idx) => {
+      if (!visitedIndices.has(idx)) {
+        depthByIndex.set(idx, fallbackDepth);
+      }
+    });
+    const sortedIndices = changes
+      .map((_ch, idx) => idx)
+      .sort((a, b) => {
+        const da = depthByIndex.get(a) ?? 0;
+        const db = depthByIndex.get(b) ?? 0;
+        if (da !== db) return da - db;
+        return a - b;
+      });
+    for (const idx of sortedIndices) {
+      const ch = changes[idx];
+      ch.cascadeDepth = depthByIndex.get(idx) ?? 0;
+      orderedChanges.push(ch);
+    }
+  } else {
+    for (const ch of changes) {
+      ch.cascadeDepth = 1;
+      orderedChanges.push(ch);
+    }
+  }
+
+  const changedSessionsCount = orderedChanges.length;
   const unchangedSessionsCount = totalSessions - changedSessionsCount;
   const retentionRatePct = Math.round((unchangedSessionsCount / totalSessions) * 1000) / 10;
 
@@ -1509,7 +1887,7 @@ export function computeTimetableDiff(
     changedSessionsCount,
     unchangedSessionsCount,
     retentionRatePct,
-    changes,
+    changes: orderedChanges,
   };
 }
 
@@ -1683,7 +2061,7 @@ export async function solveTimetableWithWashi(
     const report = model.verify();
     const evaluation = evaluateTimetableSolution(state, timetable);
     const diffFromPrevious = options?.referenceTimetable
-      ? computeTimetableDiff(state, options.referenceTimetable, timetable)
+      ? computeTimetableDiff(state, options.referenceTimetable, timetable, options?.movedSession)
       : null;
 
     return {

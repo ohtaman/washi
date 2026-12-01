@@ -42,11 +42,15 @@ import {
 } from "../examples/web-demo/apps/ai-timetable/main.js";
 
 describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
-  it("solves the default 25-course (30-session) 7-room 10-professor timetable to Optimal and passes verify()", async () => {
+  it("solves the default 30-course (36-session) 7-room 10-professor timetable to Optimal and passes verify()", async () => {
     const state = generateTimetableState();
-    expect(state.courses.length).toBe(25);
+    expect(state.courses.length).toBe(30);
     expect(state.rooms.length).toBe(7);
     expect(state.professors.length).toBe(10);
+    expect(state.config.maxProfessorSessionsPerDay).toBe(2);
+    expect(state.config.maxCohortCompulsoryPerDay).toBe(3);
+    expect(state.customRules.length).toBe(3);
+    expect(state.customRules[0].kind).toBe("course_precedence");
 
     const t0 = performance.now();
     const res = await solveTimetableWithWashi(state);
@@ -61,7 +65,21 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     expect(res.maxViolation).toBeLessThanOrEqual(1e-6);
     expect(res.evaluation?.valid).toBe(true);
     expect(res.evaluation?.hardViolationCount).toBe(0);
-    expect(res.timetable?.sessions.length).toBe(30);
+    expect(res.timetable?.sessions.length).toBe(36);
+
+    // Verify all 10 professors' unavailable days and unavailable slots are obeyed
+    for (const prof of state.professors) {
+      const profCourses = state.courses.filter((x) => x.professorId === prof.id);
+      for (const c of profCourses) {
+        const assigned = res.timetable!.byCourse[c.id];
+        for (const s of assigned) {
+          expect(prof.unavailableDays).not.toContain(s.day);
+          expect(
+            prof.unavailableSlots.some((u) => u.day === s.day && u.period === s.period)
+          ).toBe(false);
+        }
+      }
+    }
 
     // Verify adjunct professors only teach on their contracted days:
     // P09 (小林 拓海): only Tue or Thu
@@ -91,13 +109,45 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       }
     }
 
-    // Verify PC lab courses (C05, C06, C12, C19, C20) are strictly assigned to PC labs (R301 or R302)
-    for (const cId of ["C05", "C06", "C12", "C19", "C20"]) {
+    // Verify PC lab courses are strictly assigned to PC labs (R301 or R302)
+    for (const cId of ["C05", "C06", "C12", "C19", "C20", "C27", "C28", "C29", "C30"]) {
       const assigned = res.timetable!.byCourse[cId];
       expect(assigned.length).toBeGreaterThan(0);
       for (const s of assigned) {
         expect(["R301", "R302"]).toContain(s.roomId);
       }
+    }
+
+    // Verify the 3 default curriculum rules are strictly satisfied
+    const DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+    const c01Day = DAY_ORDER.indexOf(res.timetable!.byCourse["C01"][0].day);
+    const c05Day = DAY_ORDER.indexOf(res.timetable!.byCourse["C05"][0].day);
+    const c06Day = DAY_ORDER.indexOf(res.timetable!.byCourse["C06"][0].day);
+    expect(c01Day).toBeLessThanOrEqual(c05Day);
+    expect(c05Day).toBeLessThanOrEqual(c06Day);
+
+    const c16Sessions = res.timetable!.byCourse["C16"];
+    const c19Sessions = res.timetable!.byCourse["C19"];
+    expect(c19Sessions).toHaveLength(1);
+    expect(
+      c16Sessions.some(
+        (s16) =>
+          s16.day === c19Sessions[0].day &&
+          Math.abs(s16.period - c19Sessions[0].period) === 1
+      )
+    ).toBe(true);
+
+    // Verify key prompt-chip scenarios remain Optimal under the high-density dataset
+    for (const scenarioOps of [
+      [{ op: "set_professor_unavailability" as const, professorId: "P01", days: ["Fri" as const], periods: [3 as const, 4 as const, 5 as const], isHard: true }],
+      [{ op: "set_professor_unavailability" as const, professorId: "P01", days: ["Mon" as const], periods: [1 as const, 2 as const, 3 as const, 4 as const, 5 as const], isHard: true }],
+      [{ op: "add_room_closure" as const, roomId: "R301", days: ["Thu" as const], periods: [3 as const, 4 as const, 5 as const] }],
+      [{ op: "set_config_param" as const, paramName: "maxProfessorConsecutivePeriods" as const, paramValue: 1 }],
+    ]) {
+      const { updatedState } = applyTimetableChatOperationsToState(state, scenarioOps);
+      const chipRes = await solveTimetableWithWashi(updatedState);
+      expect(chipRes.status).toBe("Optimal");
+      expect(chipRes.validatedByWashi).toBe(true);
     }
   }, 30_000);
 
@@ -1172,9 +1222,9 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       const loaded = getAppState();
       expect(loaded.professors).toHaveLength(10);
       expect(loaded.rooms).toHaveLength(7);
-      expect(loaded.courses).toHaveLength(25);
+      expect(loaded.courses).toHaveLength(30);
       const totalSessions = loaded.courses.reduce((sum, c) => sum + c.sessionsPerWeek, 0);
-      expect(totalSessions).toBe(30);
+      expect(totalSessions).toBe(36);
 
       // Catalog view updates after sample generation: normal outline button, clear button shown, 10 professors
       expect(catGenBtn.className).toBe("btn-toolbar-outline");
@@ -1235,7 +1285,7 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       expect(outcome).not.toBeNull();
       expect(outcome?.status).toBe("Optimal");
       expect(getCurrentTimetable()).not.toBeNull();
-      expect(getCurrentTimetable()?.sessions).toHaveLength(30);
+      expect(getCurrentTimetable()?.sessions).toHaveLength(36);
       expect(outcome?.conflicts).toHaveLength(0);
 
       // 6. Confirmation safety: click events and non-boolean arguments must NOT bypass confirm dialog
@@ -1887,7 +1937,7 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
           });
         }
       }
-      tightState.customRules = tightState.customRules.filter((r) => r.id !== "rule_default_1");
+      tightState.customRules = tightState.customRules.filter((r) => !r.id.startsWith("rule_default_"));
 
       const tightBase = await solveTimetableWithWashi(tightState);
       expect(tightBase.status).toBe("Optimal");
@@ -2066,9 +2116,19 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     expect(baseOutcome.status).toBe("Optimal");
     const baseTt = baseOutcome.timetable!;
 
-    const c02Base = baseTt.byCourse["C02"][0];
     const c07Base = baseTt.byCourse["C07"][0];
     const c21Base = baseTt.byCourse["C21"][0];
+
+    // Pick a single-session course that does not conflict with C07 (Y1), P10, or C21's slot/room
+    const unrelatedCourse = state.courses.find((c) => {
+      if (c.id === "C07" || c.id === "C21" || c.sessionsPerWeek !== 1) return false;
+      if (c.professorId === "P10") return false;
+      if (c.cohorts.some((k) => ["Y1", "Y3", "Y4"].includes(k))) return false;
+      const sess = baseTt.byCourse[c.id][0];
+      return !(sess.day === c21Base.day && sess.period === c21Base.period);
+    })!;
+    expect(unrelatedCourse).toBeDefined();
+    const unrelatedBase = baseTt.byCourse[unrelatedCourse.id][0];
 
     // C07 and C21 are both taught by adjunct Professor P10
     const c07 = state.courses.find((c) => c.id === "C07")!;
@@ -2101,11 +2161,11 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     const diff = reSolveOutcome.diffFromPrevious!;
     expect(diff).toBeDefined();
 
-    // With new weights (slot displacement 10 > idle gap 2), unrelated courses like C02
+    // With new weights (slot displacement 10 > idle gap 2), unrelated courses
     // MUST remain rock solid at their previous slot!
-    const c02Next = nextTt.byCourse["C02"][0];
-    expect(c02Next.day).toBe(c02Base.day);
-    expect(c02Next.period).toBe(c02Base.period);
+    const unrelatedNext = nextTt.byCourse[unrelatedCourse.id][0];
+    expect(unrelatedNext.day).toBe(unrelatedBase.day);
+    expect(unrelatedNext.period).toBe(unrelatedBase.period);
 
     // C07 moved to the pinned slot
     const c07Next = nextTt.byCourse["C07"][0];
@@ -2232,6 +2292,410 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     expect(c01RelaxedCh?.reason?.kind).toBe("rebalance");
   });
 
+  it("diagnoses prof_daily_cap, prof_consec_cap, cohort_daily_cap, and course_rule with localized i18n strings", () => {
+    const mockState = generateTimetableState();
+
+    // 1. prof_daily_cap: P04 (max 2/day) already teaches C05 & C30 on Mon in next, so C12 moved off Mon
+    const prevProfDaily = {
+      sessions: [
+        { courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+        { courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" },
+        { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R302" },
+      ],
+      byCourse: {
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" }],
+        C30: [{ courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" }],
+        C12: [{ courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R302" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextProfDaily = {
+      sessions: [
+        { courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+        { courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" },
+        { courseId: "C12", sessionIndex: 0, day: "Tue" as const, period: 4 as const, roomId: "R302" },
+      ],
+      byCourse: {
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" }],
+        C30: [{ courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" }],
+        C12: [{ courseId: "C12", sessionIndex: 0, day: "Tue" as const, period: 4 as const, roomId: "R302" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffProfDaily = computeTimetableDiff(mockState, prevProfDaily, nextProfDaily)!;
+    const c12DailyCh = diffProfDaily.changes.find((c) => c.courseId === "C12");
+    expect(c12DailyCh?.reason?.kind).toBe("prof_daily_cap");
+    for (const lang of ["en", "ja", "zh"] as const) {
+      expect(formatDiffReasonI18n(c12DailyCh?.reason, mockState, lang).length).toBeGreaterThan(5);
+    }
+
+    // 2. prof_consec_cap: maxConsec=2 (P04 has maxSessionsPerDay=5 in this test state), P04 teaches P1 & P2 in next so P3 exceeds 2 consecutive
+    const consecState = {
+      ...mockState,
+      config: { ...mockState.config, maxProfessorSessionsPerDay: 5, maxProfessorConsecutivePeriods: 2 },
+      professors: mockState.professors.map((p) => (p.id === "P04" ? { ...p, maxSessionsPerDay: 5 } : p)),
+    };
+    const prevConsec = {
+      sessions: [
+        { courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+        { courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" },
+        { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R302" },
+      ],
+      byCourse: {
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" }],
+        C30: [{ courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" }],
+        C12: [{ courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R302" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextConsec = {
+      sessions: [
+        { courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+        { courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" },
+        { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R302" },
+      ],
+      byCourse: {
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" }],
+        C30: [{ courseId: "C30", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R301" }],
+        C12: [{ courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R302" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffConsec = computeTimetableDiff(consecState, prevConsec, nextConsec)!;
+    const c12ConsecCh = diffConsec.changes.find((c) => c.courseId === "C12");
+    expect(c12ConsecCh?.reason?.kind).toBe("prof_consec_cap");
+    for (const lang of ["en", "ja", "zh"] as const) {
+      expect(formatDiffReasonI18n(c12ConsecCh?.reason, consecState, lang).length).toBeGreaterThan(5);
+    }
+
+    // 3. cohort_daily_cap: Y1 (max 3 compulsory/core per day) already has C01, C02, C03 on Mon in next, so C04 moves from Mon P5 -> Tue P5
+    const prevCohortDaily = {
+      sessions: [
+        { courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R101" },
+        { courseId: "C02", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C03", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R102" },
+        { courseId: "C04", sessionIndex: 0, day: "Mon" as const, period: 5 as const, roomId: "R102" },
+      ],
+      byCourse: {
+        C01: [{ courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R101" }],
+        C02: [{ courseId: "C02", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" }],
+        C03: [{ courseId: "C03", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R102" }],
+        C04: [{ courseId: "C04", sessionIndex: 0, day: "Mon" as const, period: 5 as const, roomId: "R102" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextCohortDaily = {
+      sessions: [
+        { courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R101" },
+        { courseId: "C02", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C03", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R102" },
+        { courseId: "C04", sessionIndex: 0, day: "Tue" as const, period: 5 as const, roomId: "R102" },
+      ],
+      byCourse: {
+        C01: [{ courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R101" }],
+        C02: [{ courseId: "C02", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" }],
+        C03: [{ courseId: "C03", sessionIndex: 0, day: "Mon" as const, period: 3 as const, roomId: "R102" }],
+        C04: [{ courseId: "C04", sessionIndex: 0, day: "Tue" as const, period: 5 as const, roomId: "R102" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffCohortDaily = computeTimetableDiff(mockState, prevCohortDaily, nextCohortDaily)!;
+    const c04DailyCh = diffCohortDaily.changes.find((c) => c.courseId === "C04");
+    expect(c04DailyCh?.reason?.kind).toBe("cohort_daily_cap");
+    for (const lang of ["en", "ja", "zh"] as const) {
+      expect(formatDiffReasonI18n(c04DailyCh?.reason, mockState, lang).length).toBeGreaterThan(5);
+    }
+
+    // 4. course_rule: C01 <= C05 precedence rule forces C05 off Mon when C01 is on Wed
+    const prevRule = {
+      sessions: [
+        { courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C01: [{ courseId: "C01", sessionIndex: 0, day: "Mon" as const, period: 2 as const, roomId: "R101" }],
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Mon" as const, period: 4 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextRule = {
+      sessions: [
+        { courseId: "C01", sessionIndex: 0, day: "Wed" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C05", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C01: [{ courseId: "C01", sessionIndex: 0, day: "Wed" as const, period: 2 as const, roomId: "R101" }],
+        C05: [{ courseId: "C05", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffRule = computeTimetableDiff(mockState, prevRule, nextRule)!;
+    const c05RuleCh = diffRule.changes.find((c) => c.courseId === "C05");
+    expect(c05RuleCh?.reason?.kind).toBe("course_rule");
+    for (const lang of ["en", "ja", "zh"] as const) {
+      expect(formatDiffReasonI18n(c05RuleCh?.reason, mockState, lang).length).toBeGreaterThan(5);
+    }
+
+    // 5. Same-day override predicate parity: when C12 has an active self course_consecutive or course_same_day rule,
+    // forbidSameCourseSameDay is inactive in the MILP model and must NOT produce a self-referencing same-day reason.
+    for (const overrideKind of ["course_consecutive", "course_same_day"] as const) {
+      const overrideState = {
+        ...mockState,
+        customRules: [
+          ...mockState.customRules,
+          {
+            id: `override_${overrideKind}_c12`,
+            kind: overrideKind,
+            enabled: true,
+            isHard: true,
+            courseId: "C12",
+            description: `Allow same-day on C12 (${overrideKind})`,
+          },
+        ],
+      };
+      const prevOverride = {
+        sessions: [
+          { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+          { courseId: "C12", sessionIndex: 1, day: "Mon" as const, period: 4 as const, roomId: "R301" },
+        ],
+        byCourse: {
+          C12: [
+            { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+            { courseId: "C12", sessionIndex: 1, day: "Mon" as const, period: 4 as const, roomId: "R301" },
+          ],
+        },
+        bySlot: {},
+        bySlotAndRoom: {},
+      };
+      const nextOverride = {
+        sessions: [
+          { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+          { courseId: "C12", sessionIndex: 1, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+        ],
+        byCourse: {
+          C12: [
+            { courseId: "C12", sessionIndex: 0, day: "Mon" as const, period: 1 as const, roomId: "R301" },
+            { courseId: "C12", sessionIndex: 1, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+          ],
+        },
+        bySlot: {},
+        bySlotAndRoom: {},
+      };
+      const diffOverride = computeTimetableDiff(overrideState, prevOverride, nextOverride)!;
+      const c12OverrideCh = diffOverride.changes.find((c) => c.courseId === "C12");
+      expect(c12OverrideCh?.reason?.kind).toBe("rebalance");
+    }
+
+    // 6. Counterfactual check for distinct-course course_consecutive & course_same_day:
+    // If another retained pair already satisfies the rule without the moved session, do NOT falsely attribute the rule.
+    const prevNonForcedConsec = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Wed" as const, period: 4 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Wed" as const, period: 4 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextNonForcedConsec = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Tue" as const, period: 1 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Tue" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Tue" as const, period: 1 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffNonForcedConsec = computeTimetableDiff(mockState, prevNonForcedConsec, nextNonForcedConsec)!;
+    const c16NonForced = diffNonForcedConsec.changes.find((c) => c.courseId === "C16");
+    expect(c16NonForced?.reason?.kind).toBe("rebalance");
+
+    // Same non-forced check for distinct-course course_same_day
+    const sameDayRuleState = {
+      ...mockState,
+      customRules: [
+        ...mockState.customRules.filter((r) => r.kind !== "course_consecutive"),
+        {
+          id: "same_day_c16_c19",
+          kind: "course_same_day" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C16",
+          secondCourseId: "C19",
+          description: "Same day C16 & C19",
+        },
+      ],
+    };
+    const diffNonForcedSameDay = computeTimetableDiff(
+      sameDayRuleState,
+      prevNonForcedConsec,
+      nextNonForcedConsec
+    )!;
+    expect(diffNonForcedSameDay.changes.find((c) => c.courseId === "C16")?.reason?.kind).toBe("rebalance");
+
+    // When no retained pair exists and restoring C19 breaks course_consecutive / course_same_day, blame rule accurately
+    const prevForcedRelation = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Tue" as const, period: 2 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const nextForcedRelation = {
+      sessions: [
+        { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+        { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        { courseId: "C19", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" },
+      ],
+      byCourse: {
+        C16: [
+          { courseId: "C16", sessionIndex: 0, day: "Thu" as const, period: 3 as const, roomId: "R101" },
+          { courseId: "C16", sessionIndex: 1, day: "Fri" as const, period: 2 as const, roomId: "R101" },
+        ],
+        C19: [{ courseId: "C19", sessionIndex: 0, day: "Thu" as const, period: 4 as const, roomId: "R301" }],
+      },
+      bySlot: {},
+      bySlotAndRoom: {},
+    };
+    const diffForcedConsec = computeTimetableDiff(mockState, prevForcedRelation, nextForcedRelation)!;
+    expect(diffForcedConsec.changes.find((c) => c.courseId === "C19")?.reason).toEqual({
+      kind: "course_rule",
+      relatedRuleId: "rule_default_3",
+      relatedCourseId: "C16",
+      day: "Thu",
+    });
+    const diffForcedSameDay = computeTimetableDiff(
+      sameDayRuleState,
+      prevForcedRelation,
+      nextForcedRelation
+    )!;
+    expect(diffForcedSameDay.changes.find((c) => c.courseId === "C19")?.reason).toEqual({
+      kind: "course_rule",
+      relatedRuleId: "same_day_c16_c19",
+      relatedCourseId: "C16",
+      day: "Thu",
+    });
+  });
+
+  it("triggers multi-step domino cascades on contested moves with causal ordering and specific conflict reasons", async () => {
+    const state = generateTimetableState();
+    const baseOutcome = await solveTimetableWithWashi(state);
+    expect(baseOutcome.status).toBe("Optimal");
+    const baseTt = baseOutcome.timetable!;
+
+    // (a) Pin a large-hall R101-only course (C01: 135 students) onto a slot occupied in R101 by another cohort's large lecture (>= 125 students)
+    const c01Curr = baseTt.byCourse["C01"][0];
+    const contestedLargeTarget = baseTt.sessions.find((s) => {
+      if (s.courseId === "C01" || s.roomId !== "R101") return false;
+      if (s.day === c01Curr.day && s.period === c01Curr.period) return false;
+      const c = state.courses.find((x) => x.id === s.courseId)!;
+      const p07 = state.professors.find((p) => p.id === "P07")!;
+      if (p07.unavailableDays.includes(s.day)) return false;
+      if (p07.unavailableSlots.some((u) => u.day === s.day && u.period === s.period)) return false;
+      // Avoid forcing C01 -> Fri if C05/C06 can't also move there in this specific test, though (b) tests Fri explicitly
+      return !c.cohorts.includes("Y1") && c.enrollment >= 125 && s.day !== "Fri";
+    });
+    expect(contestedLargeTarget).toBeDefined();
+
+    const contestedState = {
+      ...state,
+      customRules: [
+        ...state.customRules,
+        {
+          id: "domino_test_r101_pin",
+          kind: "pin_slot" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C01",
+          days: [contestedLargeTarget!.day],
+          periods: [contestedLargeTarget!.period],
+          roomId: "R101",
+          description: "Domino test R101 pin",
+        },
+      ],
+    };
+    const contestedRes = await solveTimetableWithWashi(contestedState, {
+      referenceTimetable: baseTt,
+    });
+    expect(contestedRes.status).toBe("Optimal");
+    const contestedDiff = contestedRes.diffFromPrevious!;
+    expect(contestedDiff.changes.length).toBeGreaterThanOrEqual(2);
+    expect(contestedDiff.changes[0].reason?.kind).toBe("user_pin");
+    expect(contestedDiff.changes[0].cascadeDepth).toBe(0);
+    for (let i = 1; i < contestedDiff.changes.length; i++) {
+      expect(contestedDiff.changes[i].cascadeDepth).toBeGreaterThanOrEqual(
+        contestedDiff.changes[i - 1].cascadeDepth ?? 0
+      );
+      expect(contestedDiff.changes[i].cascadeDepth).toBeGreaterThanOrEqual(1);
+    }
+    expect(
+      contestedDiff.changes.slice(1).some((ch) => ch.reason?.kind !== "rebalance")
+    ).toBe(true);
+
+    // (b) Pin C01 to Fri P4 so curriculum precedence (C01 <= C05 <= C06) domino-pulls C05 and C06 onto Friday
+    const chainState = {
+      ...state,
+      customRules: [
+        ...state.customRules,
+        {
+          id: "domino_test_c01_fri_p4",
+          kind: "pin_slot" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C01",
+          days: ["Fri" as const],
+          periods: [4 as const],
+          roomId: "R101",
+          description: "Pin C01 to Fri P4",
+        },
+      ],
+    };
+    const chainRes = await solveTimetableWithWashi(chainState, {
+      referenceTimetable: baseTt,
+    });
+    expect(chainRes.status).toBe("Optimal");
+    expect(chainRes.timetable!.byCourse["C05"][0].day).toBe("Fri");
+    expect(chainRes.timetable!.byCourse["C06"][0].day).toBe("Fri");
+    const chainDiff = chainRes.diffFromPrevious!;
+    expect(chainDiff.changes.length).toBeGreaterThanOrEqual(3);
+    expect(chainDiff.changes[0].reason?.kind).toBe("user_pin");
+    expect(chainDiff.changes[0].cascadeDepth).toBe(0);
+    const cascaded = chainDiff.changes.slice(1);
+    expect(cascaded.every((ch) => (ch.cascadeDepth ?? 0) >= 1)).toBe(true);
+    expect(cascaded.some((ch) => ch.reason?.kind !== "rebalance")).toBe(true);
+  }, 30_000);
+
   it("hides AI chat pane when Gemini Nano is checking/unavailable and shows it when usable, plus decouples timetable notifications from chat", async () => {
     expect(isGeminiNanoVisibleStatus("unavailable")).toBe(false);
     expect(isGeminiNanoVisibleStatus("checking")).toBe(false);
@@ -2308,13 +2772,14 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
     const emptyState = register("empty-timetable-state", { hidden: true });
     const controlsBar = register("schedule-controls-bar", { hidden: false });
     const crossBar = register("cross-highlight-bar", { hidden: false });
+    const guideBar = register("board-interaction-guide", { hidden: true });
     const viewsContainer = register("timetable-views-container", { hidden: false });
     register("workspace-action-banner", { hidden: true });
     register("workspace-action-body");
     register("workspace-toast-region");
     register("chat-messages");
     register("chk-highlight-diff", { checked: false });
-    register("view-cohorts-grid");
+    const cohortsGrid = register("view-cohorts-grid");
     register("view-matrix-wrap");
     register("nano-status-badge");
     register("nano-unavailable-banner", { hidden: true });
@@ -2361,13 +2826,16 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
         expect(tutStep4.hidden).toBe(false);
       }
 
-      // 3. First view with default data shows unscheduled hero CTA and hides empty grid & filter strips
+      // 3. First view with default data shows compact launch bar AND immediately renders the 4 empty cohort boards
       handleGenerateSample(false);
       expect(heroState.hidden).toBe(false);
       expect(emptyState.hidden).toBe(true);
-      expect(controlsBar.hidden).toBe(true);
+      expect(controlsBar.hidden).toBe(false);
       expect(crossBar.hidden).toBe(true);
-      expect(viewsContainer.hidden).toBe(true);
+      expect(guideBar.hidden).toBe(true);
+      expect(viewsContainer.hidden).toBe(false);
+      expect(cohortsGrid.hidden).toBe(false);
+      expect(cohortsGrid.children.length).toBe(4);
 
       // 4. Solving reveals the grid & hides hero, and notifies workspace toast rather than #chat-messages
       chatAppends.length = 0;
@@ -2677,13 +3145,41 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       expect(toastRegion.children.length).toBeGreaterThan(0);
 
       // Verify cascaded auto-rebalance notice: move a 1-session Y1 course onto another Y1 course's occupied slot
-      const y1Courses = solved!.timetable!.sessions.filter((s) => {
-        const c = getAppState().courses.find((x) => x.id === s.courseId);
-        return c && c.cohorts.includes("Y1") && c.sessionsPerWeek === 1 && c.professorId !== "P09" && c.professorId !== "P10";
+      const stNow = getAppState();
+      const y1Sessions = solved!.timetable!.sessions.filter((s) => {
+        const c = stNow.courses.find((x) => x.id === s.courseId);
+        return (
+          c &&
+          c.cohorts.includes("Y1") &&
+          c.sessionsPerWeek === 1 &&
+          c.professorId !== "P09" &&
+          c.professorId !== "P10" &&
+          !["C01", "C05", "C06"].includes(c.id)
+        );
       });
-      expect(y1Courses.length).toBeGreaterThanOrEqual(2);
-      const srcY1 = y1Courses[0];
-      const occupiedY1 = y1Courses[1];
+      let srcY1: typeof y1Sessions[number] | undefined;
+      let occupiedY1: typeof y1Sessions[number] | undefined;
+      for (const candSrc of y1Sessions) {
+        const srcCourse = stNow.courses.find((c) => c.id === candSrc.courseId)!;
+        const srcProf = stNow.professors.find((p) => p.id === srcCourse.professorId)!;
+        const candTarget = y1Sessions.find((candDst) => {
+          if (candDst.courseId === candSrc.courseId) return false;
+          if (candDst.day === candSrc.day && candDst.period === candSrc.period) return false;
+          if (srcProf.unavailableDays.includes(candDst.day)) return false;
+          if (srcProf.unavailableSlots.some((u) => u.day === candDst.day && u.period === candDst.period)) {
+            return false;
+          }
+          // Ensure shared courses don't collide with unavailable cohorts cleanly
+          return srcCourse.cohorts.length === 1;
+        });
+        if (candTarget) {
+          srcY1 = candSrc;
+          occupiedY1 = candTarget;
+          break;
+        }
+      }
+      expect(srcY1).toBeDefined();
+      expect(occupiedY1).toBeDefined();
       toastAppends.length = 0;
       banner.hidden = true;
       bannerBody.children.length = 0;
@@ -3337,6 +3833,9 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
         prepend: (node: any) => children.unshift(node),
         remove: () => {},
         focus: () => {},
+        scrollIntoView: () => {
+          scrolledNodes.push(node);
+        },
         ...extra,
       };
     };
@@ -3363,8 +3862,8 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       register("cfg-enforceProfessorAvailability", { checked: true });
       register("cfg-enforceMaxConsecutivePeriods", { checked: true });
       const inMaxConsec = register("cfg-maxProfessorConsecutivePeriods", { value: "2" });
-      const inMaxDaily = register("cfg-maxProfessorSessionsPerDay", { value: "3" });
-      const inMaxCohort = register("cfg-maxCohortCompulsoryPerDay", { value: "4" });
+      const inMaxDaily = register("cfg-maxProfessorSessionsPerDay", { value: "2" });
+      const inMaxCohort = register("cfg-maxCohortCompulsoryPerDay", { value: "3" });
       const inWeightGap = register("cfg-weightCohortIdleGaps", { value: "2" });
 
       (globalThis as any).document = {
@@ -3405,10 +3904,10 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       expect(mainFresh.getAppState().config.maxProfessorConsecutivePeriods).toBe(2);
       inMaxDaily.value = "abc";
       expect(mainFresh.readConfigFromForm()).toBe(false);
-      expect(mainFresh.getAppState().config.maxProfessorSessionsPerDay).toBe(3);
+      expect(mainFresh.getAppState().config.maxProfessorSessionsPerDay).toBe(2);
       inMaxCohort.value = "9";
       expect(mainFresh.readConfigFromForm()).toBe(false);
-      expect(mainFresh.getAppState().config.maxCohortCompulsoryPerDay).toBe(4);
+      expect(mainFresh.getAppState().config.maxCohortCompulsoryPerDay).toBe(3);
       inWeightGap.value = "-1";
       expect(mainFresh.readConfigFromForm()).toBe(false);
       expect(mainFresh.getAppState().config.weightCohortIdleGaps).toBe(2);
@@ -3517,6 +4016,567 @@ describe("University Course Timetabling AI Copilot Demo (UCTP, HiGHS)", () => {
       else (globalThis as any).LanguageModel = prevLM;
       if (prevWindow === undefined) delete (globalThis as any).window;
       else (globalThis as any).window = prevWindow;
+    }
+  }, 30_000);
+
+  it("honors dragged session intent when moving a 2/2 session earlier than 1/2 (diff-day and same-day)", async () => {
+    const baseState = generateTimetableState();
+    const initialRes = await solveTimetableWithWashi(baseState);
+    expect(initialRes.status).toBe("Optimal");
+    let refTimetable = initialRes.timetable!;
+    let workingState = { ...baseState, customRules: [...baseState.customRules] };
+
+    const DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri"] as const;
+    const slotRank = (d: typeof DAY_ORDER[number], p: number) => DAY_ORDER.indexOf(d) * 5 + p;
+    const prof01 = workingState.professors.find((p) => p.id === "P01")!;
+    const isProf01Available = (d: typeof DAY_ORDER[number], p: 1 | 2 | 3 | 4 | 5) =>
+      !prof01.unavailableDays.includes(d) &&
+      !prof01.unavailableSlots.some((u) => u.day === d && u.period === p);
+
+    // Ensure C03's earlier session is not on Mon so an earlier non-colliding day exists cleanly
+    let c03Sorted = [...refTimetable.byCourse["C03"]].sort(
+      (a, b) => slotRank(a.day, a.period) - slotRank(b.day, b.period)
+    );
+    expect(c03Sorted).toHaveLength(2);
+    if (c03Sorted[0].day === "Mon") {
+      const shiftDay = c03Sorted[1].day === "Thu" ? "Wed" : "Thu";
+      workingState.customRules.push({
+        id: "test_shift_c03_s1",
+        kind: "pin_slot",
+        enabled: true,
+        isHard: true,
+        courseId: "C03",
+        days: [shiftDay],
+        periods: [3],
+        description: "Shift earlier C03 session off Mon",
+      });
+      const shifted = await solveTimetableWithWashi(workingState, {
+        referenceTimetable: refTimetable,
+      });
+      expect(shifted.status).toBe("Optimal");
+      refTimetable = shifted.timetable!;
+      workingState.customRules = workingState.customRules.filter((r) => r.id !== "test_shift_c03_s1");
+      c03Sorted = [...refTimetable.byCourse["C03"]].sort(
+        (a, b) => slotRank(a.day, a.period) - slotRank(b.day, b.period)
+      );
+    }
+
+    const session1 = c03Sorted[0]; // "1/2"
+    const session2 = c03Sorted[1]; // "2/2"
+
+    // Find an earlier valid slot on a day different from both session1 and session2
+    let earlierTarget: { day: typeof DAY_ORDER[number]; period: 1 | 2 | 3 | 4 | 5 } | null = null;
+    for (const d of DAY_ORDER) {
+      if (d === session1.day || d === session2.day) continue;
+      for (const p of [2, 3, 4, 5] as const) {
+        if (!isProf01Available(d, p)) continue;
+        if (slotRank(d, p) < slotRank(session1.day, session1.period)) {
+          earlierTarget = { day: d, period: p };
+          break;
+        }
+      }
+      if (earlierTarget) break;
+    }
+    expect(earlierTarget).not.toBeNull();
+
+    // Case A: Move 2/2 onto an earlier day than 1/2 -> 2/2 vacates its original slot and 1/2 stays put
+    const stateA = {
+      ...workingState,
+      customRules: [
+        ...workingState.customRules,
+        {
+          id: "pin_c03_earlier_diff_day",
+          kind: "pin_slot" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C03",
+          days: [earlierTarget!.day],
+          periods: [earlierTarget!.period],
+          description: "Move C03 2/2 before 1/2",
+        },
+      ],
+    };
+    const movedSessionA = {
+      courseId: "C03",
+      fromDay: session2.day,
+      fromPeriod: session2.period,
+      fromRoomId: session2.roomId,
+      toDay: earlierTarget!.day,
+      toPeriod: earlierTarget!.period,
+    };
+    const resA = await solveTimetableWithWashi(stateA, {
+      referenceTimetable: refTimetable,
+      movedSession: movedSessionA,
+    });
+    expect(resA.status).toBe("Optimal");
+    const afterA = resA.timetable!.byCourse["C03"];
+    expect(afterA.some((s) => s.day === earlierTarget!.day && s.period === earlierTarget!.period)).toBe(true);
+    expect(afterA.some((s) => s.day === session2.day && s.period === session2.period)).toBe(false);
+    expect(afterA.some((s) => s.day === session1.day && s.period === session1.period)).toBe(true);
+    const edgeA = resA.diffFromPrevious?.changes.find((ch) => ch.courseId === "C03");
+    expect(edgeA?.prevDay).toBe(session2.day);
+    expect(edgeA?.prevPeriod).toBe(session2.period);
+    expect(edgeA?.nextDay).toBe(earlierTarget!.day);
+    expect(edgeA?.nextPeriod).toBe(earlierTarget!.period);
+
+    // Case B: Move the other session (at session1) onto the same day as earlierTarget (different period)
+    // Under forbidSameCourseSameDay, the dragged session must vacate its origin while bumping the sibling
+    const sameDayPeriod = ([2, 3, 4] as const).find(
+      (p) => p !== earlierTarget!.period && isProf01Available(earlierTarget!.day, p)
+    )!;
+    expect(sameDayPeriod).toBeDefined();
+    const stateB = {
+      ...workingState,
+      customRules: [
+        ...workingState.customRules,
+        {
+          id: "pin_c03_same_day_move",
+          kind: "pin_slot" as const,
+          enabled: true,
+          isHard: true,
+          courseId: "C03",
+          days: [earlierTarget!.day],
+          periods: [sameDayPeriod],
+          description: "Move C03 dragged session onto sibling's day",
+        },
+      ],
+    };
+    const movedSessionB = {
+      courseId: "C03",
+      fromDay: session1.day,
+      fromPeriod: session1.period,
+      toDay: earlierTarget!.day,
+      toPeriod: sameDayPeriod,
+    };
+    const resB = await solveTimetableWithWashi(stateB, {
+      referenceTimetable: resA.timetable!,
+      movedSession: movedSessionB,
+    });
+    expect(resB.status).toBe("Optimal");
+    const afterB = resB.timetable!.byCourse["C03"];
+    expect(afterB).toHaveLength(2);
+    expect(afterB[0].day).not.toBe(afterB[1].day);
+    expect(afterB.some((s) => s.day === earlierTarget!.day && s.period === sameDayPeriod)).toBe(true);
+    expect(afterB.some((s) => s.day === session1.day && s.period === session1.period)).toBe(false);
+  }, 30_000);
+
+  it("renders joint-cohort badges, two-line vacated slots, and multi-layered revert emphasis in the board DOM", async () => {
+    const matchesSimple = (el: any, part: string): boolean => {
+      let rest = part.trim();
+      if (!rest) return false;
+      const attrRegex = /\[([^\]=]+)(?:="([^"]*)")?\]/g;
+      let m: RegExpExecArray | null;
+      while ((m = attrRegex.exec(rest)) !== null) {
+        const attrName = m[1];
+        const attrVal = m[2];
+        const actualVal = attrName.startsWith("data-")
+          ? el.dataset?.[
+              attrName
+                .slice(5)
+                .replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase())
+            ]
+          : el.getAttribute?.(attrName);
+        if (attrVal === undefined) {
+          if (actualVal === undefined || actualVal === null) return false;
+        } else if (actualVal !== attrVal) {
+          return false;
+        }
+      }
+      rest = rest.replace(attrRegex, "");
+      const classParts = rest.split(".").filter(Boolean);
+      for (const cls of classParts) {
+        if (!el.classList?.contains?.(cls)) return false;
+      }
+      return true;
+    };
+
+    const scrolledNodes: any[] = [];
+
+    const collectAll = (node: any, out: any[] = [], seen = new Set<any>()): any[] => {
+      if (!node || typeof node !== "object" || seen.has(node)) return out;
+      seen.add(node);
+      out.push(node);
+      if (Array.isArray(node.children)) {
+        for (const ch of node.children) collectAll(ch, out, seen);
+      }
+      return out;
+    };
+
+    const queryFromNode = (rootNode: any, selector: string): any[] => {
+      const descendants = collectAll(rootNode);
+      const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
+      return descendants.filter((el) => parts.some((p) => matchesSimple(el, p)));
+    };
+
+    const queryAll = (selector: string): any[] => {
+      const allNodes: any[] = [];
+      const seen = new Set<any>();
+      for (const root of roots.values()) collectAll(root, allNodes, seen);
+      const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
+      return allNodes.filter((el) => parts.some((p) => matchesSimple(el, p)));
+    };
+
+    const roots = new Map<string, any>();
+    const makeDomNode = (tagName: string, id = "", extra: Record<string, any> = {}): any => {
+      const classes = new Set<string>(
+        typeof extra.className === "string"
+          ? extra.className.split(/\s+/).filter(Boolean)
+          : []
+      );
+      const children: any[] = [];
+      const listeners: Record<string, ((e?: any) => void)[]> = {};
+      const dataset: Record<string, string> = { ...(extra.dataset ?? {}) };
+      const syncClassName = () => {
+        node.className = Array.from(classes).join(" ");
+      };
+      const node: any = {
+        tagName: tagName.toUpperCase(),
+        id,
+        hidden: false,
+        disabled: false,
+        value: "",
+        checked: false,
+        textContent: "",
+        title: "",
+        innerHTML: "",
+        offsetWidth: 100,
+        style: {} as Record<string, string>,
+        children,
+        options: [],
+        listeners,
+        dataset,
+        className: "",
+        querySelectorAll: (sel: string) => queryFromNode(node, sel),
+        querySelector: (sel: string) => queryFromNode(node, sel)[0] ?? null,
+        classList: {
+          add: (...tokens: string[]) => {
+            for (const t of tokens) if (t) classes.add(t);
+            syncClassName();
+          },
+          remove: (...tokens: string[]) => {
+            for (const t of tokens) classes.delete(t);
+            syncClassName();
+          },
+          toggle: (token: string, force?: boolean) => {
+            const on = force === undefined ? !classes.has(token) : Boolean(force);
+            if (on) classes.add(token);
+            else classes.delete(token);
+            syncClassName();
+            return on;
+          },
+          contains: (token: string) => classes.has(token),
+        },
+        setAttribute: (name: string, val: string) => {
+          if (name === "class") {
+            classes.clear();
+            for (const t of String(val).split(/\s+/).filter(Boolean)) classes.add(t);
+            syncClassName();
+          } else {
+            node[name] = val;
+          }
+        },
+        getAttribute: (name: string) => (name === "class" ? node.className : node[name] ?? null),
+        addEventListener: (evt: string, fn: (e?: any) => void) => {
+          listeners[evt] = listeners[evt] || [];
+          listeners[evt].push(fn);
+        },
+        click: () => {
+          listeners["click"]?.forEach((fn) => fn());
+        },
+        replaceChildren: (...items: any[]) => {
+          children.length = 0;
+          children.push(...items);
+        },
+        append: (...items: any[]) => {
+          children.push(...items);
+        },
+        appendChild: (item: any) => {
+          children.push(item);
+          return item;
+        },
+        prepend: (item: any) => {
+          children.unshift(item);
+        },
+        remove: () => {
+          for (const root of roots.values()) {
+            const idx = root.children?.indexOf?.(node);
+            if (typeof idx === "number" && idx >= 0) root.children.splice(idx, 1);
+          }
+        },
+        focus: () => {},
+        scrollIntoView: () => {
+          scrolledNodes.push(node);
+        },
+        ...extra,
+      };
+      // Re-sync classList if extra.className was supplied directly
+      let rawClassName = node.className;
+      Object.defineProperty(node, "className", {
+        get: () => rawClassName,
+        set: (val: string) => {
+          rawClassName = String(val ?? "");
+          classes.clear();
+          for (const t of rawClassName.split(/\s+/).filter(Boolean)) classes.add(t);
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      if (typeof extra.className === "string") {
+        node.className = extra.className;
+      }
+      return node;
+    };
+
+    const register = (id: string, extra: Record<string, any> = {}) => {
+      const el = makeDomNode("div", id, extra);
+      roots.set(id, el);
+      return el;
+    };
+
+    const prevDoc = (globalThis as any).document;
+    const prevWin = (globalThis as any).window;
+
+    try {
+      const viewsContainer = register("timetable-views-container");
+      const cohortsGrid = register("view-cohorts-grid");
+      const matrixWrap = register("view-matrix-wrap", { hidden: true });
+      viewsContainer.append(cohortsGrid, matrixWrap);
+      const banner = register("workspace-action-banner", { hidden: true });
+      const bannerBody = register("workspace-action-body");
+      banner.appendChild(bannerBody);
+      const toastRegion = register("workspace-toast-region");
+      register("select-view-mode", { value: "cohorts_4" });
+      register("chk-highlight-diff", { checked: true });
+      register("chk-preserve-timetable", { checked: true });
+
+      (globalThis as any).document = {
+        getElementById: (id: string) => roots.get(id) ?? register(id),
+        createElement: (tag: string) => makeDomNode(tag),
+        createTextNode: (t: string) => makeDomNode("text", "", { textContent: t }),
+        querySelectorAll: queryAll,
+        querySelector: (selector: string) => queryAll(selector)[0] ?? null,
+        addEventListener: () => {},
+        documentElement: {
+          lang: "en",
+          setAttribute: () => {},
+          getAttribute: () => null,
+        },
+      };
+      (globalThis as any).window = {
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+        localStorage: { getItem: () => null, setItem: () => {} },
+        location: { search: "?lang=en" },
+      };
+
+      vi.resetModules();
+      const mainFresh = await import("../examples/web-demo/apps/ai-timetable/main.js");
+      mainFresh.applyTimetableLang("en");
+      mainFresh.handleGenerateSample(false);
+      const solved = await mainFresh.triggerSolve();
+      expect(solved?.status).toBe("Optimal");
+
+      // 1. Joint-cohort badge rendered for C14 (Y2 & Y3), not for single-cohort C01
+      const c14CardsEn = queryAll('.course-session-card[data-course-id="C14"]');
+      expect(c14CardsEn.length).toBeGreaterThanOrEqual(2);
+      for (const card of c14CardsEn) {
+        const pill = card.children.find((ch: any) => ch.classList?.contains?.("card-joint-pill"));
+        expect(pill?.textContent).toBe("Joint Y2/Y3");
+      }
+      const c01CardsEn = queryAll('.course-session-card[data-course-id="C01"]');
+      expect(c01CardsEn.length).toBeGreaterThanOrEqual(1);
+      expect(
+        c01CardsEn[0].children.some((ch: any) => ch.classList?.contains?.("card-joint-pill"))
+      ).toBe(false);
+
+      // Japanese localization uses joint-cohort format without spaces
+      mainFresh.applyTimetableLang("ja");
+      const c14CardsJa = queryAll('.course-session-card[data-course-id="C14"]');
+      expect(
+        c14CardsJa[0].children.find((ch: any) => ch.classList?.contains?.("card-joint-pill"))?.textContent
+      ).toBe("2\u5E74\u30FB3\u5E74\u5408\u540C");
+
+      // Switch back to English and test cascade step focus, vacated origin slot, drag preview, & revert emphasis
+      mainFresh.applyTimetableLang("en");
+      const stBeforeMove = mainFresh.getAppState();
+      const ttBeforeMove = mainFresh.getCurrentTimetable()!;
+      const c01Session = ttBeforeMove.byCourse["C01"][0];
+      // Drop C01 onto another occupied Y1 slot (same-cohort collision) so cascade steps appear
+      const occupiedY1Target = ttBeforeMove.sessions.find((s) => {
+        if (s.courseId === "C01") return false;
+        const c = stBeforeMove.courses.find((x) => x.id === s.courseId);
+        return (
+          c &&
+          c.cohorts.includes("Y1") &&
+          s.day !== c01Session.day &&
+          !(s.day === "Wed" && s.period === 5)
+        );
+      })!;
+      expect(occupiedY1Target).toBeDefined();
+
+      await mainFresh.applyDropMove(
+        {
+          courseId: "C01",
+          sessionIndex: c01Session.sessionIndex,
+          fromDay: c01Session.day,
+          fromPeriod: c01Session.period,
+          fromRoomId: c01Session.roomId,
+          fromProfId: "P07",
+          sourceView: "cohorts_4",
+        },
+        occupiedY1Target.day,
+        occupiedY1Target.period
+      );
+      const vacatedSlots = queryAll(".mini-slot-vacated");
+      expect(vacatedSlots.length).toBeGreaterThan(0);
+      const vacatedC01 = vacatedSlots.find((el) => el.dataset?.vacatedCourseId === "C01");
+      expect(vacatedC01).toBeDefined();
+      expect(
+        vacatedC01.children.find((ch: any) => ch.classList?.contains?.("vacated-course-name"))?.textContent
+      ).toBe("Intro CS");
+      expect(
+        vacatedC01.children.find((ch: any) => ch.classList?.contains?.("vacated-dest-hint"))?.textContent
+      ).toMatch(/^Moved → /);
+
+      // Verify cascade step button click focuses board cards & vacated slots (NEVER banner button itself) and scrolls to board card
+      const autoStepBtn = queryAll(".cascade-step-btn.is-auto-step")[0] ?? queryAll(".cascade-step-btn")[0];
+      expect(autoStepBtn).toBeDefined();
+      const focusedCourseId = autoStepBtn.dataset.courseId;
+      scrolledNodes.length = 0;
+      autoStepBtn.click();
+      expect(autoStepBtn.classList.contains("is-cascade-focused")).toBe(false);
+      expect(
+        queryAll(`.course-session-card[data-course-id="${focusedCourseId}"]`).every((el) =>
+          el.classList.contains("is-cascade-focused")
+        )
+      ).toBe(true);
+      expect(
+        queryAll(`[data-vacated-course-id="${focusedCourseId}"]`).every((el) =>
+          el.classList.contains("is-cascade-focused")
+        )
+      ).toBe(true);
+      expect(scrolledNodes.length).toBe(1);
+      expect(scrolledNodes[0].classList.contains("course-session-card")).toBe(true);
+      expect(scrolledNodes[0].dataset.courseId).toBe(focusedCourseId);
+
+      // Verify highlightDragPreviewSlots aligns with solver constraints on cohorts, elective overlap, and forbid_slot (isHard: undefined)
+      const ttNow = mainFresh.getCurrentTimetable()!;
+      const stNow = mainFresh.getAppState();
+      const c14Sess = ttNow.byCourse["C14"][0]; // C14 is category: "elective", cohorts: ["Y2", "Y3"], prof P08
+      const p08 = stNow.professors.find((p) => p.id === "P08")!;
+      // Find a slot occupied by another Y2 course that isn't P08-blocked and has an available R201 room or cohort overlap
+      const y2ElectiveCollisionSlot = ttNow.sessions.find((s) => {
+        if (s.courseId === "C14") return false;
+        const c = stNow.courses.find((x) => x.id === s.courseId);
+        if (!c || !c.cohorts.includes("Y2") || c.professorId === "P08") return false;
+        if (s.day === c14Sess.day && s.period === c14Sess.period) return false;
+        if (p08.unavailableDays.includes(s.day)) return false;
+        if (p08.unavailableSlots.some((u) => u.day === s.day && u.period === s.period)) return false;
+        const p08LoadOnDay =
+          s.day === c14Sess.day
+            ? 0
+            : ttNow.sessions.filter(
+                (x) => x.day === s.day && stNow.courses.find((xc) => xc.id === x.courseId)?.professorId === "P08"
+              ).length;
+        if (p08LoadOnDay >= Math.min(p08.maxSessionsPerDay, stNow.config.maxProfessorSessionsPerDay)) {
+          return false;
+        }
+        // Pick a slot where R201 is FREE so the collision is purely Y2 cohort no-overlap
+        return !ttNow.bySlotAndRoom[`${s.day}_${s.period}_R201`];
+      });
+      expect(y2ElectiveCollisionSlot).toBeDefined();
+
+      // Add a forbid_slot custom rule for C14 with isHard: undefined (defaults to hard constraint)
+      const openForbidDay = (["Mon", "Tue", "Fri"] as const).find(
+        (d) =>
+          d !== c14Sess.day &&
+          !p08.unavailableDays.includes(d) &&
+          !p08.unavailableSlots.some((u) => u.day === d && u.period === 3)
+      )!;
+      expect(openForbidDay).toBeDefined();
+      stNow.customRules.push({
+        id: "test_c14_default_hard_forbid",
+        kind: "forbid_slot",
+        enabled: true,
+        courseId: "C14",
+        days: [openForbidDay],
+        periods: [3],
+        description: "Test hard-by-default forbid rule on C14",
+      });
+
+      const c14Card = queryAll('.course-session-card[data-course-id="C14"]')[0];
+      c14Card.listeners["dragstart"]?.forEach((fn: any) => fn({}));
+
+      // Unrelated cohort boards (Y1, Y4) must NOT receive drag hints for C14 (Y2 & Y3)
+      expect(queryAll('.mini-slot-td[data-cohort-id="Y1"].is-drag-cascade-target')).toHaveLength(0);
+      expect(queryAll('.mini-slot-td[data-cohort-id="Y1"].is-drag-blocked-hint')).toHaveLength(0);
+      expect(queryAll('.mini-slot-td[data-cohort-id="Y4"].is-drag-cascade-target')).toHaveLength(0);
+      expect(queryAll('.mini-slot-td[data-cohort-id="Y4"].is-drag-blocked-hint')).toHaveLength(0);
+
+      // Elective course C14 marks cohort overlap on Y2 board when enforceCohortNoOverlap is enabled
+      const collisionCell = queryAll(
+        `.mini-slot-td[data-cohort-id="Y2"][data-day="${y2ElectiveCollisionSlot!.day}"][data-period="${y2ElectiveCollisionSlot!.period}"]`
+      )[0];
+      expect(collisionCell?.classList.contains("is-drag-cascade-target")).toBe(true);
+
+      // forbid_slot with isHard: undefined marks Y2 and Y3 target cells as blocked
+      const blockedForbidCell = queryAll(
+        `.mini-slot-td[data-cohort-id="Y2"][data-day="${openForbidDay}"][data-period="3"]`
+      )[0];
+      expect(blockedForbidCell?.classList.contains("is-drag-blocked-hint")).toBe(true);
+
+      // Disabling enforceCohortNoOverlap clears the cohort-only collision hint on dragstart
+      c14Card.listeners["dragend"]?.forEach((fn: any) => fn({}));
+      stNow.config.enforceCohortNoOverlap = false;
+      c14Card.listeners["dragstart"]?.forEach((fn: any) => fn({}));
+      expect(collisionCell?.classList.contains("is-drag-cascade-target")).toBe(false);
+      expect(blockedForbidCell?.classList.contains("is-drag-blocked-hint")).toBe(true);
+      c14Card.listeners["dragend"]?.forEach((fn: any) => fn({}));
+      stNow.config.enforceCohortNoOverlap = true;
+      stNow.customRules = stNow.customRules.filter((r) => r.id !== "test_c14_default_hard_forbid");
+
+      // 2. Trigger infeasible drop (C18 Adjunct Prof Kobayashi -> Mon P3) -> verify multi-layered revert emphasis
+      const c18Sess = mainFresh.getCurrentTimetable()!.byCourse["C18"][0];
+      await mainFresh.applyDropMove(
+        {
+          courseId: "C18",
+          sessionIndex: c18Sess.sessionIndex,
+          fromDay: c18Sess.day,
+          fromPeriod: c18Sess.period,
+          fromRoomId: c18Sess.roomId,
+          fromProfId: "P09",
+          sourceView: "cohorts_4",
+        },
+        "Mon",
+        3
+      );
+
+      expect(banner.hidden).toBe(false);
+      expect(banner.dataset.variant).toBe("error");
+      expect(banner.dataset.revert).toBe("true");
+      expect(banner.classList.contains("is-revert-pulse")).toBe(true);
+      expect(viewsContainer.classList.contains("is-revert-flash")).toBe(true);
+
+      const y3Card = queryAll('.cohort-board-card[data-cohort-id="Y3"]')[0];
+      expect(y3Card?.classList.contains("is-revert-cohort")).toBe(true);
+      const rejectedCell = queryAll('.mini-slot-td[data-cohort-id="Y3"][data-day="Mon"][data-period="3"]')[0];
+      expect(rejectedCell?.classList.contains("is-drop-rejected")).toBe(true);
+      const snappedBackCard = queryAll(
+        `[data-course-id="C18"][data-day="${c18Sess.day}"][data-period="${c18Sess.period}"]`
+      )[0];
+      expect(snappedBackCard?.classList.contains("is-card-reverted")).toBe(true);
+
+      const latestToast = toastRegion.children[toastRegion.children.length - 1];
+      expect(latestToast?.className).toContain("workspace-toast-error");
+      expect(latestToast?.className).toContain("workspace-toast-revert");
+
+      mainFresh.clearWorkspaceActionBanner();
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as any).document;
+      else (globalThis as any).document = prevDoc;
+      if (prevWin === undefined) delete (globalThis as any).window;
+      else (globalThis as any).window = prevWin;
     }
   }, 30_000);
 });

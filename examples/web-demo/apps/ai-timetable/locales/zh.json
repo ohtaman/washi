@@ -149,7 +149,7 @@
     "tutorialClose": "✕ 关闭",
     "step1Badge": "STEP 1",
     "step1Title": "基础数据 (教师·教室·课程)",
-    "step1DescHtml": "预置了10位教师、7间教室与25门课程的标准数据。可在「📚 基础数据」标签页中查看或导入自有 CSV 文件。",
+    "step1DescHtml": "预置了10位教师、7间教室与30门课程（共36节课）的标准数据。可在「📚 基础数据」标签页中查看或导入自有 CSV 文件。",
     "step1Btn": "📚 试试：查看基础数据",
     "step2Badge": "STEP 2",
     "step2Title": "调整规则约束与 AI 咨询",
@@ -270,7 +270,7 @@
       "配备设备",
       "周利用率 (共25时段)"
     ],
-    "catCourseTitle": "📚 开课科目一览 (共25门课·30节课)",
+    "catCourseTitle": "📚 开课科目一览 (共30门课·36节课)",
     "catCourseHeaders": [
       "ID",
       "课程名称",
@@ -470,13 +470,13 @@
     "catEmptyTitle": "开始大学排课（录入基础数据）",
     "catEmptyDesc": "自动排课需要先录入教师、教室及课程数据。请点击下方按钮载入示例基准数据，或导入自有CSV文件。",
     "catEmptyGenMain": "🎲 载入示例数据",
-    "catEmptyGenSub": "计算机系模型 (10位教师·7间教室·25门课·计30节)",
+    "catEmptyGenSub": "计算机系模型 (10位教师·7间教室·30门课·计36节)",
     "catEmptyImportMain": "📂 从 CSV 文件导入",
     "catEmptyImportSub": "导入自有的教师、教室与课程 CSV 数据",
     "catEmptySamplesBtn": "📥 下载示例 CSV 模板",
-    "heroEyebrow": "未排课 (0/{sessions}节) · {profs}位教师 / {rooms}间教室 / {courses}门课",
-    "heroTitle": "自动生成大学课表",
-    "heroDesc": "当前尚未预设任何排课结果。点击下方按钮，将通过数学优化从零自动生成满足所有约束的课表。",
+    "heroEyebrow": "未排课 · 已排 0/{sessions}节 · {profs}位教师 / {rooms}间教室 / {courses}门课",
+    "heroTitle": "可先浏览空白课表，或立即自动编排",
+    "heroDesc": "4个学年的课表通过10位教师与7间教室紧密耦合。自动编排后即可拖拽课程，体验连锁自动重排。",
     "heroPrimaryBtn": "⚡ 自动编排课表",
     "heroDataBtn": "📚 查看数据",
     "heroRulesBtn": "⚙️ 规则设置",
@@ -486,9 +486,16 @@
     "btnControlsToggle": "🎛 显示选项",
     "btnLegendToggle": "🎨 图例",
     "toastCloseLabel": "关闭",
-    "boardGuideDrag": "🖐️ 拖拽（或点击）课程卡片即可移动并固定",
-    "boardGuideOptimize": "✨ 移动后其余课程会自动协同调整，避免冲突",
+    "boardGuideDrag": "🖐️ 拖拽课程到其他时段——强耦合约束将自动引发周围课程的连锁重排",
+    "boardGuideOptimize": "✨ 高亮变更与因果说明会清晰展示连锁调整的路径与原因",
     "cohortMetaFull": "{students}人 · 周{sessions}节 · 空堂{gaps}",
+    "cohortMetaUnscheduled": "{students}人 · 待排{sessions}节",
+    "queuedStripPrefix": "待排 ({count}): ",
+    "cascadeStepUser": "手动移动",
+    "cascadeStepAuto": "连锁 #{step}",
+    "cardMovedFromPrefix": "原: ",
+    "slotVacatedPrefix": "移至 → ",
+    "jointCohortTag": "{cohorts}合班",
     "statusDiffSuffix": " · 变动{count}节",
     "statusSummarySolved": "数学优化已编排 {courses}门课({sessions}节)（{vars}变量 / {constrs}约束 · 空堂{gaps}）{diff}",
     "noticeSampleLoaded": "📚 已载入示例数据（{profs}位教师·{rooms}间教室·{courses}门课程）",
@@ -718,6 +725,26 @@
     "C25": {
       "title": "系统软件文献研讨",
       "shortTitle": "系统研讨课"
+    },
+    "C26": {
+      "title": "计算机体系结构基础",
+      "shortTitle": "体系结构"
+    },
+    "C27": {
+      "title": "应用数学实验",
+      "shortTitle": "应用数学实验"
+    },
+    "C28": {
+      "title": "深度学习实验",
+      "shortTitle": "深度学习实验"
+    },
+    "C29": {
+      "title": "数据工程实验",
+      "shortTitle": "数据工程实验"
+    },
+    "C30": {
+      "title": "系统编程实验",
+      "shortTitle": "系统编程实验"
     }
   },
   "slotReasons": {
@@ -729,7 +756,21 @@
     "hq_duty": "总部公务（仅第2节后可排）",
     "commute_time": "通勤时间（第1节不可）",
     "outside_window": "可出勤时段外(对话设定)",
-    "chat_ng_slot": "对话指定禁排"
+    "chat_ng_slot": "对话指定禁排",
+    "dept_chair": "系主任校务会议",
+    "curriculum_comm": "课程体系委员会",
+    "grant_review": "科研基金评审会",
+    "lab_seminar": "研究室文献研讨",
+    "admissions_comm": "招生评审委员会",
+    "algo_study": "算法理论研究例会",
+    "dev_comm": "院系发展规划会",
+    "sys_maint_sync": "系统运维协调会",
+    "stats_colloq": "统计学学术讨论会",
+    "data_ethics": "数据伦理审查会",
+    "hw_lab_prep": "硬件实验准备",
+    "curriculum_rev": "教学大纲修订会",
+    "design_crit": "设计评审会",
+    "exec_sync": "执行事务例会"
   },
   "csv": {
     "professors": {
@@ -1006,6 +1047,11 @@
     "roomConflict": "《{otherCourse}》使用了{room}（教室占用冲突）",
     "profConflict": "任课教师{prof}在同节次讲授《{otherCourse}》（教师时间冲突）",
     "cohortConflict": "避免与{cohort}的《{otherCourse}》时间重叠",
+    "profDailyCap": "{prof}老师在{day}达到每日授课上限（因《{otherCourse}》加入）",
+    "profConsecCap": "避免{prof}老师在{day}超过连续授课上限",
+    "cohortDailyCap": "{cohort}在{day}达到每日必修上限",
+    "courseRule": "与《{otherCourse}》的课程约束触发联动调整",
+    "courseRuleGeneric": "由课程排课规则（{rule}）触发调整",
     "rebalance": "满足约束条件的排课再平衡"
   }
 }

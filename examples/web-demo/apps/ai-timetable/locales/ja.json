@@ -149,7 +149,7 @@
     "tutorialClose": "✕ 閉じる",
     "step1Badge": "STEP 1",
     "step1Title": "データ準備 (教員・教室・科目)",
-    "step1DescHtml": "標準で教員10名・教室7室・25科目の工学部データがセットされています。「📚 基礎データ」タブでお手元のCSVを取り込んだり、直接編集も可能です。",
+    "step1DescHtml": "標準で教員10名・教室7室・30科目(36コマ)の工学部データがセットされています。「📚 基礎データ」タブでお手元のCSVを取り込んだり、直接編集も可能です。",
     "step1Btn": "📚 試す：基礎データを確認する",
     "step2Badge": "STEP 2",
     "step2Title": "制約・ルールの確認 & 調整",
@@ -270,7 +270,7 @@
       "備付設備",
       "週間稼働率 (25枠中)"
     ],
-    "catCourseTitle": "📚 開講科目一覧 (全25科目・計30コマ)",
+    "catCourseTitle": "📚 開講科目一覧 (全30科目・計36コマ)",
     "catCourseHeaders": [
       "ID",
       "科目名",
@@ -470,13 +470,13 @@
     "catEmptyTitle": "大学時間割の編成を始める（基礎データの登録）",
     "catEmptyDesc": "時間割を自動編成するには、まず教員名簿・教室設備・開講科目が必要です。下のボタンからサンプルデータを読み込むか、CSVファイルをインポートしてください。",
     "catEmptyGenMain": "🎲 サンプルデータを読み込む",
-    "catEmptyGenSub": "情報科学科モデル (10教員・7教室・25科目・計30コマ)",
+    "catEmptyGenSub": "情報科学科モデル (10教員・7教室・30科目・計36コマ)",
     "catEmptyImportMain": "📂 CSVファイルからインポート",
     "catEmptyImportSub": "お手元の教員・教室・科目のCSVデータを取り込む",
     "catEmptySamplesBtn": "📥 サンプルCSVの雛形をダウンロード",
-    "heroEyebrow": "未編成 (0/{sessions}コマ) · 教員{profs}名 / 教室{rooms}室 / {courses}科目",
-    "heroTitle": "時間割を自動作成しましょう",
-    "heroDesc": "時間割はまだ空です。下のボタンを押すと、全教員・教室・学年の条件を満たす時間割を数理最適化でゼロから自動編成します。",
+    "heroEyebrow": "未編成 0/{sessions}コマ · {profs}教員 · {rooms}教室 · {courses}科目",
+    "heroTitle": "条件を確認して時間割を自動編成",
+    "heroDesc": "10教員・7教室・4学年が絡み合う時間割モデルを数理最適化で一括編成し、玉突き調整を試せます。",
     "heroPrimaryBtn": "⚡ 時間割を自動編成",
     "heroDataBtn": "📚 データを見る",
     "heroRulesBtn": "⚙️ ルール設定",
@@ -486,9 +486,16 @@
     "btnControlsToggle": "🎛 表示・絞り込み",
     "btnLegendToggle": "🎨 凡例",
     "toastCloseLabel": "閉じる",
-    "boardGuideDrag": "🖐️ コマをドラッグ（またはタップ）で希望枠へ移動",
-    "boardGuideOptimize": "✨ 移動に合わせて他科目も矛盾なく自動再調整",
+    "boardGuideDrag": "🖐️ コマを別の枠へドラッグすると、連動する他科目も玉突きで自動再調整されます",
+    "boardGuideOptimize": "✨ 移動されたコマはオレンジ枠・連鎖バナーで玉突き理由を確認できます",
     "cohortMetaFull": "{students}名 · 週{sessions}コマ · 空き{gaps}",
+    "cohortMetaUnscheduled": "{students}名 · 未配置 {sessions}コマ",
+    "queuedStripPrefix": "未配置 ({count}): ",
+    "cascadeStepUser": "操作",
+    "cascadeStepAuto": "玉突き #{step}",
+    "cardMovedFromPrefix": "元: ",
+    "slotVacatedPrefix": "移動 → ",
+    "jointCohortTag": "{cohorts}合同",
     "statusDiffSuffix": " · {count}コマ変更",
     "statusSummarySolved": "{courses}科目({sessions}コマ)を数理最適化で編成（{vars}変数 / {constrs}制約 · 空き{gaps}）{diff}",
     "noticeSampleLoaded": "📚 サンプルデータを読み込みました（{profs}教員・{rooms}教室・{courses}科目）",
@@ -718,6 +725,26 @@
     "C25": {
       "title": "システムソフトウェア輪講",
       "shortTitle": "システム輪講"
+    },
+    "C26": {
+      "title": "計算機アーキテクチャ基礎",
+      "shortTitle": "計算機基礎"
+    },
+    "C27": {
+      "title": "応用数学演習",
+      "shortTitle": "応用数学演習"
+    },
+    "C28": {
+      "title": "深層学習実践演習",
+      "shortTitle": "深層学習演習"
+    },
+    "C29": {
+      "title": "データ工学演習",
+      "shortTitle": "データ工学演習"
+    },
+    "C30": {
+      "title": "システムプログラミング演習",
+      "shortTitle": "システム演習"
     }
   },
   "slotReasons": {
@@ -729,7 +756,21 @@
     "hq_duty": "本社業務のため午後または2限以降希望",
     "commute_time": "移動時間確保のため1限不可",
     "outside_window": "出講可能枠外(チャット設定)",
-    "chat_ng_slot": "チャットNG指定"
+    "chat_ng_slot": "チャットNG指定",
+    "dept_chair": "専攻長業務・学科運営準備",
+    "curriculum_comm": "カリキュラム委員会",
+    "grant_review": "競争的研究資金審査",
+    "lab_seminar": "研究室定例ゼミ",
+    "admissions_comm": "入試委員会",
+    "algo_study": "アルゴリズム輪講会",
+    "dev_comm": "教育システム開発委員会",
+    "sys_maint_sync": "学内システム保守会議",
+    "stats_colloq": "統計科学コロキウム",
+    "data_ethics": "データ倫理審査会",
+    "hw_lab_prep": "計算機実験機材準備",
+    "curriculum_rev": "教務課程レビュー会",
+    "design_crit": "UI/UXデザイン講評会",
+    "exec_sync": "企業役員定例会議"
   },
   "csv": {
     "professors": {
@@ -1036,6 +1077,11 @@
     "roomConflict": "{room}で「{otherCourse}」が開講されたため（教室重複回避）",
     "profConflict": "担当の{prof}先生が同コマで「{otherCourse}」を担当するため（教員重複回避）",
     "cohortConflict": "{cohort}の「{otherCourse}」と同コマ重複を回避するため",
+    "profDailyCap": "{prof}先生の{day}の1日上限回避（{otherCourse}等）",
+    "profConsecCap": "{prof}先生の{day}の連続講義上限回避",
+    "cohortDailyCap": "{cohort}の{day}の必修1日上限回避",
+    "courseRule": "「{otherCourse}」との履修・連続・順序ルール連動",
+    "courseRuleGeneric": "科目ルール連動（{rule}）",
     "rebalance": "制約充足のためのスケジュール再調整"
   }
 }
