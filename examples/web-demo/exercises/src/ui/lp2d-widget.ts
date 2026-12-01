@@ -40,13 +40,18 @@ export interface Lp2dResult {
   latticePoints: Lp2dPoint[];
 }
 
-const DOMAIN_C = 16;
-const DOMAIN_L = 12;
+const BASE_DOMAIN_C = 16;
+const BASE_DOMAIN_L = 12;
 const PAD = { left: 38, right: 16, top: 14, bottom: 30 } as const;
 const PLOT_W = 360 - PAD.left - PAD.right;
 const PLOT_H = 260 - PAD.top - PAD.bottom;
 const EPS = 1e-9;
 const RULE_EPS = 1e-7;
+
+export interface Lp2dDomain {
+  c: number;
+  l: number;
+}
 
 const BROKEN_PRESETS: Record<BrokenPresetId, Lp2dState> = {
   ac: {
@@ -118,12 +123,45 @@ function evalObjective(pt: Lp2dPoint, goal: Lp2dGoal): number {
   return spec.cCoeff * pt.c + spec.lCoeff * pt.l;
 }
 
-function toX(c: number): number {
-  return PAD.left + (c / DOMAIN_C) * PLOT_W;
+function ceilToStep(value: number, step: number): number {
+  return Math.ceil(Math.max(0, value - EPS) / step) * step;
 }
 
-function toY(l: number): number {
-  return PAD.top + PLOT_H - (l / DOMAIN_L) * PLOT_H;
+export function computePlotDomain(state: Lp2dState, res: Lp2dResult): Lp2dDomain {
+  let maxC = BASE_DOMAIN_C;
+  let maxL = BASE_DOMAIN_L;
+
+  if (res.opt) {
+    maxC = Math.max(maxC, res.opt.c);
+    maxL = Math.max(maxL, res.opt.l);
+  }
+
+  if (state.flourOn && state.butterOn) {
+    maxC = Math.max(maxC, Math.min(state.flourCap / 2, state.butterCap));
+    maxL = Math.max(maxL, Math.min(state.flourCap / 3, state.butterCap / 2));
+  } else if (state.flourOn) {
+    maxC = Math.max(maxC, state.flourCap / 2);
+    maxL = Math.max(maxL, state.flourCap / 3);
+  } else if (state.butterOn) {
+    maxC = Math.max(maxC, state.butterCap);
+    maxL = Math.max(maxL, state.butterCap / 2);
+  } else if (state.minTotalOn) {
+    maxC = Math.max(maxC, state.minTotal);
+    maxL = Math.max(maxL, state.minTotal);
+  }
+
+  return {
+    c: Math.max(BASE_DOMAIN_C, ceilToStep(maxC, 4)),
+    l: Math.max(BASE_DOMAIN_L, ceilToStep(maxL, 4)),
+  };
+}
+
+function toX(c: number, domain: Lp2dDomain): number {
+  return PAD.left + (c / domain.c) * PLOT_W;
+}
+
+function toY(l: number, domain: Lp2dDomain): number {
+  return PAD.top + PLOT_H - (l / domain.l) * PLOT_H;
 }
 
 function fmt(n: number): string {
@@ -180,8 +218,8 @@ function feasibleVertices(halfPlanes: ReadonlyArray<HalfPlane>, includeFarBound:
 
 export function clipPolygonToBox(
   halfPlanes: ReadonlyArray<HalfPlane>,
-  maxC: number = DOMAIN_C,
-  maxL: number = DOMAIN_L
+  maxC: number = BASE_DOMAIN_C,
+  maxL: number = BASE_DOMAIN_L
 ): Lp2dPoint[] {
   const boxPlanes: HalfPlane[] = [
     ...halfPlanes,
@@ -201,8 +239,8 @@ export function clipLineToBox(
   a: number,
   b: number,
   rhs: number,
-  maxC: number = DOMAIN_C,
-  maxL: number = DOMAIN_L
+  maxC: number = BASE_DOMAIN_C,
+  maxL: number = BASE_DOMAIN_L
 ): [Lp2dPoint, Lp2dPoint] | null {
   const raw: Lp2dPoint[] = [];
   const box: HalfPlane[] = [
@@ -254,7 +292,7 @@ function computeDiscreteSearchBounds(s: Lp2dState): { maxC: number; maxL: number
     maxL = Math.min(maxL, Math.floor(s.butterCap / 2 + EPS));
   }
   if (!Number.isFinite(maxC) || !Number.isFinite(maxL)) {
-    const fallback = Math.max(DOMAIN_C, Math.ceil(s.minTotal) + 2);
+    const fallback = Math.max(BASE_DOMAIN_C, Math.ceil(s.minTotal) + 2);
     maxC = fallback;
     maxL = fallback;
   }
@@ -359,7 +397,7 @@ export function solveBakery2dLp(s: Lp2dState): Lp2dResult {
       opt: best,
       obj: bestObj,
       violations,
-      latticePoints: feasible.filter((pt) => pt.c <= DOMAIN_C && pt.l <= DOMAIN_L),
+      latticePoints: feasible,
     };
   }
 
@@ -394,17 +432,21 @@ function svgElStr(tag: string, attrs: Record<string, string | number>, text?: st
   return `<${tag} ${attrStr} />`;
 }
 
-function renderPolygonStr(pts: ReadonlyArray<Lp2dPoint>, attrs: Record<string, string | number>): string {
+function renderPolygonStr(
+  pts: ReadonlyArray<Lp2dPoint>,
+  attrs: Record<string, string | number>,
+  domain: Lp2dDomain
+): string {
   if (pts.length >= 3) {
-    const points = pts.map((p) => `${toX(p.c).toFixed(1)},${toY(p.l).toFixed(1)}`).join(" ");
+    const points = pts.map((p) => `${toX(p.c, domain).toFixed(1)},${toY(p.l, domain).toFixed(1)}`).join(" ");
     return svgElStr("polygon", { points, ...attrs });
   }
   if (pts.length === 2) {
     return svgElStr("line", {
-      x1: toX(pts[0].c),
-      y1: toY(pts[0].l),
-      x2: toX(pts[1].c),
-      y2: toY(pts[1].l),
+      x1: toX(pts[0].c, domain),
+      y1: toY(pts[0].l, domain),
+      x2: toX(pts[1].c, domain),
+      y2: toY(pts[1].l, domain),
       stroke: attrs.stroke ?? attrs.fill ?? "var(--success)",
       "stroke-width": 3,
       "stroke-linecap": "round",
@@ -451,10 +493,10 @@ function renderPillCalloutStr(
   );
 }
 
-function renderAxesAndGridStr(strings: ExercisesUiStrings["lp2dWidget"]): string {
+function renderAxesAndGridStr(strings: ExercisesUiStrings["lp2dWidget"], domain: Lp2dDomain): string {
   let out = "";
-  for (let c = 0; c <= DOMAIN_C; c += 2) {
-    const x = toX(c);
+  for (let c = 0; c <= domain.c; c += 2) {
+    const x = toX(c, domain);
     out += svgElStr("line", {
       x1: x,
       y1: PAD.top,
@@ -478,8 +520,8 @@ function renderAxesAndGridStr(strings: ExercisesUiStrings["lp2dWidget"]): string
       );
     }
   }
-  for (let l = 0; l <= DOMAIN_L; l += 2) {
-    const y = toY(l);
+  for (let l = 0; l <= domain.l; l += 2) {
+    const y = toY(l, domain);
     out += svgElStr("line", {
       x1: PAD.left,
       y1: y,
@@ -533,7 +575,8 @@ function renderDynamicSvgLayers(
   preset: Lp2dWidgetPreset,
   state: Lp2dState,
   res: Lp2dResult,
-  strings: ExercisesUiStrings["lp2dWidget"]
+  strings: ExercisesUiStrings["lp2dWidget"],
+  domain: Lp2dDomain
 ): { regions: string; lines: string; markers: string } {
   let regions = "";
   let lines = "";
@@ -544,43 +587,55 @@ function renderDynamicSvgLayers(
     [1, 2, state.butterCap],
     [-1, -1, -state.minTotal],
   ];
-  const truePoly = clipPolygonToBox(truePlanes);
+  const truePoly = clipPolygonToBox(truePlanes, domain.c, domain.l);
 
   if (res.status === "INFEASIBLE") {
     const upperPlanes: HalfPlane[] = [];
     if (state.flourOn) upperPlanes.push([2, 3, state.flourCap]);
     if (state.butterOn) upperPlanes.push([1, 2, state.butterCap]);
-    const upperPoly = clipPolygonToBox(upperPlanes);
-    regions += renderPolygonStr(upperPoly, {
-      fill: "var(--indigo)",
-      "fill-opacity": 0.14,
-      stroke: "var(--indigo)",
-      "stroke-opacity": 0.45,
-      "stroke-width": 1,
-    });
-    if (state.minTotalOn) {
-      const lowerPoly = clipPolygonToBox([[-1, -1, -state.minTotal]]);
-      regions += renderPolygonStr(lowerPoly, {
-        fill: "var(--danger)",
-        "fill-opacity": 0.12,
-        stroke: "var(--danger)",
-        "stroke-opacity": 0.4,
+    const upperPoly = clipPolygonToBox(upperPlanes, domain.c, domain.l);
+    regions += renderPolygonStr(
+      upperPoly,
+      {
+        fill: "var(--indigo)",
+        "fill-opacity": 0.14,
+        stroke: "var(--indigo)",
+        "stroke-opacity": 0.45,
         "stroke-width": 1,
-      });
+      },
+      domain
+    );
+    if (state.minTotalOn) {
+      const lowerPoly = clipPolygonToBox([[-1, -1, -state.minTotal]], domain.c, domain.l);
+      regions += renderPolygonStr(
+        lowerPoly,
+        {
+          fill: "var(--danger)",
+          "fill-opacity": 0.12,
+          stroke: "var(--danger)",
+          "stroke-opacity": 0.4,
+          "stroke-width": 1,
+        },
+        domain
+      );
     }
   } else if (res.status === "UNBOUNDED") {
-    const openPoly = clipPolygonToBox(res.active);
-    regions += renderPolygonStr(openPoly, {
-      fill: "var(--warning)",
-      "fill-opacity": 0.16,
-    });
+    const openPoly = clipPolygonToBox(res.active, domain.c, domain.l);
+    regions += renderPolygonStr(
+      openPoly,
+      {
+        fill: "var(--warning)",
+        "fill-opacity": 0.16,
+      },
+      domain
+    );
     const candidateArrows: ReadonlyArray<readonly [number, number, number, number]> = [
-      [7, 4, 10.6, 6.4],
-      [4.2, 6.2, 7.8, 8.6],
-      [10.2, 2, 13.8, 4.4],
-      [6.3, 9.8, 8.9, 11.3],
-      [10.5, 5.6, 13.4, 7.5],
-      [12.8, 3.3, 15.1, 4.9],
+      [domain.c * 0.44, domain.l * 0.33, domain.c * 0.66, domain.l * 0.53],
+      [domain.c * 0.26, domain.l * 0.52, domain.c * 0.49, domain.l * 0.72],
+      [domain.c * 0.64, domain.l * 0.17, domain.c * 0.86, domain.l * 0.37],
+      [domain.c * 0.39, domain.l * 0.82, domain.c * 0.56, domain.l * 0.94],
+      [domain.c * 0.66, domain.l * 0.47, domain.c * 0.84, domain.l * 0.63],
+      [domain.c * 0.8, domain.l * 0.28, domain.c * 0.94, domain.l * 0.41],
     ];
     let drawn = 0;
     for (const [c1, l1, c2, l2] of candidateArrows) {
@@ -588,10 +643,10 @@ function renderDynamicSvgLayers(
       if (satisfiesAll({ c: c1, l: l1 }, res.active)) {
         drawn += 1;
         markers += svgElStr("line", {
-          x1: toX(c1),
-          y1: toY(l1),
-          x2: toX(c2),
-          y2: toY(l2),
+          x1: toX(c1, domain),
+          y1: toY(l1, domain),
+          x2: toX(c2, domain),
+          y2: toY(l2, domain),
           stroke: "var(--warning)",
           "stroke-width": 2,
           "marker-end": `url(#lp2d-arrow-${preset})`,
@@ -599,39 +654,48 @@ function renderDynamicSvgLayers(
       }
     }
     markers += renderPillCalloutStr(
-      toX(12),
-      toY(9.2),
+      toX(domain.c * 0.75, domain),
+      toY(domain.l * 0.77, domain),
       strings.readout.unboundedCallout,
       "var(--surface)",
       "var(--warning)",
       "var(--warning)"
     );
   } else {
-    const modelPoly = clipPolygonToBox(res.active);
+    const modelPoly = clipPolygonToBox(res.active, domain.c, domain.l);
     const isViolation = res.status === "VIOLATION";
-    regions += renderPolygonStr(modelPoly, {
-      fill: isViolation ? "var(--danger)" : "var(--success)",
-      "fill-opacity": isViolation ? 0.14 : 0.16,
-      stroke: isViolation ? "var(--danger)" : "var(--success)",
-      "stroke-opacity": 0.55,
-      "stroke-width": 1.2,
-    });
+    regions += renderPolygonStr(
+      modelPoly,
+      {
+        fill: isViolation ? "var(--danger)" : "var(--success)",
+        "fill-opacity": isViolation ? 0.14 : 0.16,
+        stroke: isViolation ? "var(--danger)" : "var(--success)",
+        "stroke-opacity": 0.55,
+        "stroke-width": 1.2,
+      },
+      domain
+    );
     if (isViolation && truePoly.length >= 2) {
-      regions += renderPolygonStr(truePoly, {
-        fill: "var(--success)",
-        "fill-opacity": 0.14,
-        stroke: "var(--success)",
-        "stroke-width": 1.5,
-        "stroke-dasharray": "4 3",
-      });
+      regions += renderPolygonStr(
+        truePoly,
+        {
+          fill: "var(--success)",
+          "fill-opacity": 0.14,
+          stroke: "var(--success)",
+          "stroke-width": 1.5,
+          "stroke-dasharray": "4 3",
+        },
+        domain
+      );
     }
   }
 
   if (preset === "variable-types" && res.latticePoints.length > 0) {
     for (const pt of res.latticePoints) {
+      if (pt.c > domain.c + EPS || pt.l > domain.l + EPS) continue;
       markers += svgElStr("circle", {
-        cx: toX(pt.c),
-        cy: toY(pt.l),
+        cx: toX(pt.c, domain),
+        cy: toY(pt.l, domain),
         r: 2.3,
         fill: "var(--indigo)",
         "fill-opacity": 0.72,
@@ -654,15 +718,15 @@ function renderDynamicSvgLayers(
   ];
 
   for (const sp of specs) {
-    const seg = clipLineToBox(sp.a, sp.b, sp.rhs);
+    const seg = clipLineToBox(sp.a, sp.b, sp.rhs, domain.c, domain.l);
     if (!seg) continue;
     const leaked = !sp.on && violatedKeys.has(sp.key);
     const stroke = leaked ? "var(--danger)" : sp.color;
     const attrs: Record<string, string | number> = {
-      x1: toX(seg[0].c),
-      y1: toY(seg[0].l),
-      x2: toX(seg[1].c),
-      y2: toY(seg[1].l),
+      x1: toX(seg[0].c, domain),
+      y1: toY(seg[0].l, domain),
+      x2: toX(seg[1].c, domain),
+      y2: toY(seg[1].l, domain),
       stroke,
       "stroke-width": sp.on ? 2 : leaked ? 2.2 : 1.5,
       "stroke-opacity": sp.on || leaked ? 0.95 : 0.45,
@@ -682,13 +746,13 @@ function renderDynamicSvgLayers(
     );
   } else if (res.opt && res.obj !== null && Number.isFinite(res.obj)) {
     const goalSpec = getGoalSpec(state.goal);
-    const objSeg = clipLineToBox(goalSpec.cCoeff, goalSpec.lCoeff, res.obj);
+    const objSeg = clipLineToBox(goalSpec.cCoeff, goalSpec.lCoeff, res.obj, domain.c, domain.l);
     if (objSeg) {
       lines += svgElStr("line", {
-        x1: toX(objSeg[0].c),
-        y1: toY(objSeg[0].l),
-        x2: toX(objSeg[1].c),
-        y2: toY(objSeg[1].l),
+        x1: toX(objSeg[0].c, domain),
+        y1: toY(objSeg[0].l, domain),
+        x2: toX(objSeg[1].c, domain),
+        y2: toY(objSeg[1].l, domain),
         stroke: "var(--text)",
         "stroke-width": 1.4,
         "stroke-opacity": 0.65,
@@ -696,8 +760,8 @@ function renderDynamicSvgLayers(
       });
     }
 
-    const ox = toX(res.opt.c);
-    const oy = toY(res.opt.l);
+    const ox = toX(res.opt.c, domain);
+    const oy = toY(res.opt.l, domain);
     const dotColor = res.status === "VIOLATION" ? "var(--danger)" : "var(--success)";
 
     markers += svgElStr("circle", {
@@ -712,8 +776,8 @@ function renderDynamicSvgLayers(
     const label = `(${fmtCompact(res.opt.c)}, ${fmtCompact(res.opt.l)})`;
     const pillW = Math.max(58, label.length * 7.6 + 12);
     const pillH = 20;
-    const dx = res.opt.c > DOMAIN_C * 0.65 ? -(pillW / 2 + 10) : pillW / 2 + 10;
-    const dy = res.opt.l > DOMAIN_L * 0.72 ? 18 : -18;
+    const dx = res.opt.c > domain.c * 0.65 ? -(pillW / 2 + 10) : pillW / 2 + 10;
+    const dy = res.opt.l > domain.l * 0.72 ? 18 : -18;
     const lx = Math.max(PAD.left + pillW / 2 + 4, Math.min(360 - PAD.right - pillW / 2 - 4, ox + dx));
     const ly = Math.max(PAD.top + pillH / 2 + 4, Math.min(260 - PAD.bottom - pillH / 2 - 4, oy + dy));
 
@@ -821,7 +885,8 @@ export function renderLp2dWidgetHtml(
   idPrefix: string = "lp2d"
 ): string {
   const res = solveBakery2dLp(state);
-  const layers = renderDynamicSvgLayers(preset, state, res, strings);
+  const domain = computePlotDomain(state, res);
+  const layers = renderDynamicSvgLayers(preset, state, res, strings, domain);
   const summary = formatSummaryText(preset, state, res, strings);
   const presetCopy = strings.presets[preset];
   const matchedBroken = matchBrokenPreset(state);
@@ -938,7 +1003,7 @@ export function renderLp2dWidgetHtml(
                 <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--warning)" />
               </marker>
             </defs>
-            <g class="lp2d-svg-grid">${renderAxesAndGridStr(strings)}</g>
+            <g class="lp2d-svg-grid">${renderAxesAndGridStr(strings, domain)}</g>
             <g class="lp2d-svg-regions">${layers.regions}</g>
             <g class="lp2d-svg-lines">${layers.lines}</g>
             <g class="lp2d-svg-markers">${layers.markers}</g>
@@ -1042,12 +1107,15 @@ export function mountLp2dWidget(
 
   const syncDom = () => {
     const res = solveBakery2dLp(state);
-    const layers = renderDynamicSvgLayers(preset, state, res, strings);
+    const domain = computePlotDomain(state, res);
+    const layers = renderDynamicSvgLayers(preset, state, res, strings, domain);
     const summary = formatSummaryText(preset, state, res, strings);
 
+    const gridEl = container.querySelector(".lp2d-svg-grid");
     const regEl = container.querySelector(".lp2d-svg-regions");
     const linesEl = container.querySelector(".lp2d-svg-lines");
     const markersEl = container.querySelector(".lp2d-svg-markers");
+    if (gridEl) gridEl.innerHTML = renderAxesAndGridStr(strings, domain);
     if (regEl) regEl.innerHTML = layers.regions;
     if (linesEl) linesEl.innerHTML = layers.lines;
     if (markersEl) markersEl.innerHTML = layers.markers;

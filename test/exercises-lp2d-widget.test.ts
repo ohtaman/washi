@@ -5,6 +5,7 @@ import { UI_STRINGS } from "../examples/web-demo/exercises/src/i18n/ui-strings.j
 import {
   clipLineToBox,
   clipPolygonToBox,
+  computePlotDomain,
   getInitialLp2dState,
   renderLp2dWidgetHtml,
   solveBakery2dLp,
@@ -197,5 +198,48 @@ describe("Exercises — Reusable 2D LP/IP Widget Solver & Renderer", () => {
       "utf8"
     );
     expect(src).not.toMatch(/[\u3040-\u309F\u30A0-\u30FF]/);
+  });
+
+  it("dynamically expands plot domain so slider-supported optima and feasible corners remain inside the SVG viewBox", () => {
+    const scenarios: Array<{ preset: "objective-constraints" | "broken-states" | "variable-types"; state: Lp2dState }> = [
+      {
+        preset: "objective-constraints",
+        state: makeState({ flourCap: 36, butterCap: 24, minTotal: 6, goal: "max_items" }),
+      },
+      {
+        preset: "broken-states",
+        state: makeState({ flourOn: false, butterOn: true, butterCap: 24, minTotal: 6, goal: "max_items" }),
+      },
+      {
+        preset: "broken-states",
+        state: makeState({ flourOn: false, butterOn: false, minTotalOn: true, minTotal: 16, goal: "min_time" }),
+      },
+      {
+        preset: "variable-types",
+        state: makeState({ flourCap: 36, butterCap: 24, minTotal: 0, goal: "max_items", varType: "integer" }),
+      },
+    ];
+
+    for (const { preset, state } of scenarios) {
+      const res = solveBakery2dLp(state);
+      expect(res.opt).not.toBeNull();
+      const domain = computePlotDomain(state, res);
+      expect(domain.c).toBeGreaterThanOrEqual(res.opt!.c);
+      expect(domain.l).toBeGreaterThanOrEqual(res.opt!.l);
+
+      const html = renderLp2dWidgetHtml(preset, state, UI_STRINGS.en.lp2dWidget, "scale-test");
+      const markersMatch = html.match(/<g class="lp2d-svg-markers">([\s\S]*?)<\/g>/);
+      expect(markersMatch).not.toBeNull();
+      const circles = [...markersMatch![1].matchAll(/<circle\b[^>]*cx="([^"]+)"[^>]*cy="([^"]+)"/g)];
+      expect(circles.length).toBeGreaterThan(0);
+      const optCircle = circles[circles.length - 1];
+      const cx = Number(optCircle[1]);
+      const cy = Number(optCircle[2]);
+      expect(cx).toBeGreaterThanOrEqual(38);
+      expect(cx).toBeLessThanOrEqual(344);
+      expect(cy).toBeGreaterThanOrEqual(14);
+      expect(cy).toBeLessThanOrEqual(230);
+      expect(markersMatch![1]).toContain(`(${Math.round(res.opt!.c)}, ${Math.round(res.opt!.l)})`);
+    }
   });
 });
