@@ -392,6 +392,9 @@ return (async () => {
       expect(content).toContain("Access-Control-Allow-Origin");
       expect(content).toContain("highs-inline");
       expect(content).toContain("pumpkin-inline");
+      expect(content).toContain("references/single-html.md");
+      expect(content).not.toContain("skills/washi-single-html/SKILL.md");
+      expect(content).toMatch(/await m\.solve\(\{\s*useWorker:\s*false\b/);
       expect(content).not.toContain("highs-wasm-inline");
       expect(content).not.toContain("pumpkin-wasm-inline");
       expect(content).not.toContain("setHighsWasmBinary");
@@ -768,6 +771,9 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(skillContent).toContain("conflicts");
     expect(skillContent).toContain("highs-inline");
     expect(skillContent).toContain("pumpkin-inline");
+    expect(skillContent).toContain("references/single-html.md");
+    expect(skillContent).not.toContain("skills/washi-single-html/SKILL.md");
+    expect(skillContent).toMatch(/await m\.solve\(\{\s*useWorker:\s*false\b/);
     expect(skillContent).not.toContain("highs-wasm-inline");
     expect(skillContent).not.toContain("pumpkin-wasm-inline");
     expect(skillContent).not.toContain("setHighsWasmBinary");
@@ -836,6 +842,11 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
       expect(text).toContain('solver: "pumpkin"');
       expect(text).not.toContain("@ohtaman/washi/solvers/pumpkin");
       expect(text).toContain("https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js");
+      expect(text).toContain("highs-inline.js");
+      expect(text).toContain("pumpkin-inline.js");
+      expect(text).toContain("references/single-html.md");
+      expect(text).not.toContain("skills/washi-single-html/SKILL.md");
+      expect(text).toContain("useWorker: false");
       expect(text).toContain('window.origin === "null"');
       expect(text).toContain("'wasm-unsafe-eval'");
       expect(text).toContain("./runtimes.md");

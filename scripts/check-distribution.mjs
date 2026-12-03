@@ -643,14 +643,18 @@ try {
   const shippedAgentSkill = await readFile(path.join(packageRoot, "skills/washi/SKILL.md"), "utf8");
   assert(shippedAgentSkill.includes("name: washi"), "npm tarball missing Agent Skill frontmatter");
   assert(shippedAgentSkill.includes("# WaSHI Modeling & Verification Skill"), "npm tarball missing Agent Skill heading");
-  const shippedSingleHtmlSkill = await readFile(path.join(packageRoot, "skills/washi-single-html/SKILL.md"), "utf8");
+  const shippedSingleHtmlRef = await readFile(path.join(packageRoot, "skills/washi/references/single-html.md"), "utf8");
   assert(
-    shippedSingleHtmlSkill.includes("name: washi-single-html"),
-    "npm tarball missing single-html Agent Skill frontmatter",
+    shippedSingleHtmlRef.includes("# WaSHI Single-File Offline HTML App Guide"),
+    "npm tarball missing single-html reference heading",
   );
   assert(
-    shippedSingleHtmlSkill.includes("# WaSHI Single-File Offline HTML App Skill"),
-    "npm tarball missing single-html Agent Skill heading",
+    shippedSingleHtmlRef.includes("washiSingleHtmlWasmPlugin"),
+    "npm tarball single-html reference missing Vite plugin recipe",
+  );
+  assert(
+    !existsSync(path.join(packageRoot, "skills/washi-single-html/SKILL.md")),
+    "npm tarball should not ship removed standalone skills/washi-single-html/SKILL.md",
   );
   const shippedLlmsTxt = await readFile(path.join(packageRoot, "llms.txt"), "utf8");
   assert(shippedLlmsTxt.includes("# WaSHI (@ohtaman/washi)"), "npm tarball missing llms.txt");

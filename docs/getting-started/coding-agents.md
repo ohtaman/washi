@@ -29,8 +29,9 @@ Choose the integration method that matches your tool:
 | **Agent Skill** *(Recommended)* | Claude Code, Cursor, Codex, Antigravity, Gemini CLI | Run `npx skills add ohtaman/washi` |
 | **IDE `@Docs` Index** | Cursor, Windsurf | Add `https://washi.ohtaman.dev/llms.txt` or `https://washi.ohtaman.dev/llms-full.txt` |
 | **Context7 MCP** | MCP-enabled agents | Reference library ID `/ohtaman/washi` |
+| **Web Chat Knowledge** | Claude.ai (Projects), ChatGPT (Custom GPTs), Gemini (Gems) | Attach `skills/washi/SKILL.md` (some Web previews such as Gemini Canvas cannot fetch `llms.txt` directly) |
 
-Installing the Agent Skill places `SKILL.md` into your agent's skills directory. It teaches your agent solver selection, `expr` modeling, and debugging with `m.toLpString()`, `m.verify()`, and `m.check()`.
+Installing the unified `washi` Agent Skill places `SKILL.md` and `references/single-html.md` into your agent's skills directory. It teaches your agent solver selection, `expr` modeling, offline single-file HTML packaging, and debugging with `m.toLpString()`, `m.verify()`, and `m.check()`.
 
 ---
 
@@ -126,11 +127,31 @@ Include a sample test case with contradictory named rules, print res.status and 
 
 ---
 
-## 4. Packaging & Deployment Prompts (Browser, Desktop & Mobile)
+## 4. Packaging & Deployment Prompts (Single-File HTML, Sharing, Desktop & Mobile)
 
-Once a CLI script produces verified results, ask your agent to package the same model as a local HTML tool or an offline app.
+Once a CLI script produces verified results—or directly inside an AI HTML preview—you can package the model as a hosted single-file preview, a zero-network offline `.html` file, or a desktop/mobile app.
 
-### Zero-Server Single-File `.html` Tool (Double-Click via `file://`)
+### Hosted AI Previews & Instant URL Sharing (`*-inline.js` + ESM)
+
+Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `solvers/pumpkin-inline.js`) via **ESM (`<script type="module">`)** with `{ useWorker: false, timeLimit: 5 }`. This single pattern avoids both `connect-src 'none'` `.wasm` `fetch()` blocks and `worker-src` Worker blocks across **Claude.ai Artifacts**, **ChatGPT / Codex inline visualizations**, **Gemini Canvas**, and **Google Sites**:
+
+```text
+Create a self-contained single-file HTML optimization app using @ohtaman/washi via ESM (<script type="module">) and inline WASM packs so it runs with zero .wasm fetch() calls inside hosted AI sandboxes:
+- Import Model, expr, maximize from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js".
+- Import side-effect packs "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" and "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js" before solving.
+- Pass { useWorker: false, timeLimit: 5 } in m.solve(...) and m.check(...), and verify every feasible solve with m.verify().
+- Include interactive sliders/inputs, optimal results, and conflict diagnosis via await m.check({ solver: "pumpkin", useWorker: false }) when infeasible.
+```
+
+**Verified sharing workflows by platform**:
+- **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js` + `{ useWorker: false }` required); share the published URL directly or download the `.html` file.
+- **Gemini Canvas**: Verified with both `useWorker: false` and default `useWorker: true`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
+- **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js` + `{ useWorker: false }` required; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
+- **Antigravity**: The built-in HTML artifact preview omits `'wasm-unsafe-eval'` from its CSP (so WebAssembly cannot compile inside the preview pane); preview via a local server in the built-in browser or open the exported `.html` in Chrome/Safari.
+
+### Zero-Server Single-File `.html` Tool (`file://` Double-Click & Zero-Network Offline)
+
+For a lightweight CDN-backed `.html` file that opens by double-clicking (`file://`):
 
 ```text
 Package this @ohtaman/washi optimization model into a standalone .html file with inline HTML, CSS, and JavaScript so team members can open it directly by double-clicking (file://).
@@ -139,7 +160,19 @@ Package this @ohtaman/washi optimization model into a standalone .html file with
 - Verify every feasible solve with m.verify().
 ```
 
-**`file://` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`—under `window.origin === "null"`, WaSHI automatically falls back to main-thread execution. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
+For a **zero-network, completely offline** single-file `.html` bundling `@ohtaman/washi` together with third-party npm packages (React, Chart.js, KaTeX, Tailwind) so colleagues can double-click it via email or Slack even in air-gapped environments:
+
+```text
+Read skills/washi/references/single-html.md (or node_modules/@ohtaman/washi/skills/washi/references/single-html.md) and package this @ohtaman/washi app as a zero-network single-file dist/index.html using Vite + vite-plugin-singlefile + gzipped WASM.
+- Bundle only the required solvers (HiGHS and/or Pumpkin), pass { useWorker: false, timeLimit: 5 }, and assert m.verify().valid === true.
+- Verify that dist/index.html runs over file:// in headless Chromium with zero external HTTP requests and zero console errors.
+```
+
+**`file://` & `useWorker` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`—under `window.origin === "null"`, WaSHI automatically falls back to main-thread execution. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
+
+> [!TIP]
+> **When to keep `useWorker: true` (default) vs. `{ useWorker: false }`**:
+> Keep default `useWorker: true` on normal `http(s):` web apps, Gemini Canvas, and Google Sites so solving never freezes the UI, supports immediate `AbortSignal` termination, repaints `onProgress` live, and isolates crashes. Use `{ useWorker: false }` (alongside a `timeLimit` guardrail) only in Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations) and offline `file://` builds.
 
 ### Offline Desktop & Mobile Apps (Vite + Tauri / Capacitor / PWA)
 
