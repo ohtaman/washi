@@ -10,11 +10,16 @@ import type {
 export interface ProblemLocaleBundle {
   title: string;
   subtitle: string;
+  learningGoal?: string;
+  takeaway?: string;
   tags: string[];
   caseNames: string[];
 }
 
-export type RawProblemMeta = Omit<ProblemMeta, "title" | "subtitle" | "tags">;
+export type RawProblemMeta = Omit<
+  ProblemMeta,
+  "title" | "subtitle" | "tags" | "learningGoal" | "takeaway"
+>;
 
 export interface RawProblemCase<TInput> {
   input: TInput;
@@ -64,6 +69,28 @@ export function hydrateProblem<TInput, TOutput>(params: {
       ja: locales.ja.subtitle,
       zh: locales.zh.subtitle,
     },
+    ...(locales.en.learningGoal !== undefined &&
+    locales.ja.learningGoal !== undefined &&
+    locales.zh.learningGoal !== undefined
+      ? {
+          learningGoal: {
+            en: locales.en.learningGoal,
+            ja: locales.ja.learningGoal,
+            zh: locales.zh.learningGoal,
+          },
+        }
+      : {}),
+    ...(locales.en.takeaway !== undefined &&
+    locales.ja.takeaway !== undefined &&
+    locales.zh.takeaway !== undefined
+      ? {
+          takeaway: {
+            en: locales.en.takeaway,
+            ja: locales.ja.takeaway,
+            zh: locales.zh.takeaway,
+          },
+        }
+      : {}),
     tags: {
       en: locales.en.tags,
       ja: locales.ja.tags,

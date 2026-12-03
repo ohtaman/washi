@@ -9,7 +9,7 @@ Each item evaluates **a single criterion** with a discrete weight (`-10`, `-5`, 
 
 | Weight | Criterion | Evaluation Standard |
 | :---: | --- | --- |
-| **+10** | Concrete domain nouns | Uses concrete, vivid domain nouns or concrete examples (e.g., gelato, milk, power bank, camera) rather than generic placeholders alone (e.g., "product", "resource", "factory", "item"). |
+| **+10** | Concept-first title & concrete scenario | Leads the **Title** with the learning objective or modeling concept (omitting arbitrary domain nouns like "Bakery" or "RPG Party"), while using concrete, vivid domain nouns or examples in the **Scenario** (e.g., gelato, milk, power bank, camera) rather than generic placeholders alone. |
 | **+10** | Standalone context | Self-contained without referencing or comparing against other problem numbers (e.g., "In #001..."). |
 | **+5** | Clear scenario setting | Clearly states who is making the decision and for what purpose. |
 | **+5** | Prerequisites stated | States all prerequisites needed to solve the problem (e.g., variable number of item types or resources determined by input data), regardless of whether the editorial mentions them. |
