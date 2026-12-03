@@ -4,7 +4,7 @@ WaSHI 无需本地原生编译，即可跨多种 JavaScript / TypeScript 运行�
 
 | 目标环境 | 入口点 | Worker 与响应头要点 |
 | --- | --- | --- |
-| **Node.js（v18+）、Bun、Deno** | `@ohtaman/washi`（Deno 使用 `npm:@ohtaman/washi`） | 直接从本地包加载 `.wasm`，无需 HTTP 响应头。 |
+| **Node.js、Bun、Deno** | `@ohtaman/washi`（Deno 使用 `npm:@ohtaman/washi`） | 直接从本地包加载 `.wasm`，无需 HTTP 响应头。 |
 | **Vite、Next.js、Webpack、Rollup** | `@ohtaman/washi` | HiGHS 与 Pumpkin 默认在 Web Worker 中运行。 |
 | **Tauri、Capacitor、PWA** | `@ohtaman/washi`（标准 Vite 构建） | 支持离线运行；在内容安全策略（`CSP`）中配置 `script-src` 的 `'wasm-unsafe-eval'` 与 `worker-src 'self' blob:`（或传入 `{ useWorker: false }`）。 |
 | **浏览器 ESM（`<script type="module">`）** | `dist/browser/washi.js` | 自托管时请完整保留 `dist/browser/` 目录下的全部文件。 |
@@ -16,7 +16,7 @@ WaSHI 无需本地原生编译，即可跨多种 JavaScript / TypeScript 运行�
 
 ### Node.js
 
-WaSHI 原生支持 Node.js 18+ 的标准 ECMAScript Modules（`ESM`）。内置的 HiGHS（默认）与 Pumpkin（`{ solver: "pumpkin" }`）WebAssembly 二进制文件均位于包内 `solvers/` 下，无需额外导入即可直接加载：
+WaSHI 原生支持 Node.js 的标准 ECMAScript Modules（`ESM`）。内置的 HiGHS（默认）与 Pumpkin（`{ solver: "pumpkin" }`）WebAssembly 二进制文件均位于包内 `solvers/` 下，无需额外导入即可直接加载：
 
 ```typescript
 import { Model, expr, maximize } from "@ohtaman/washi";

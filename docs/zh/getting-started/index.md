@@ -1,6 +1,6 @@
 # 安装与入门
 
-**WaSHI**（WebAssembly-backed, Solver-independent, High-level modeling Interface）是面向 TypeScript / JavaScript 的代数建模库。您可以像 Python PuLP 一样以直观的代数形式，通过标签模板（`expr`）编写数学表达式，在 **Node.js (18+)** 与现代浏览器中直接进行数理优化与约束规划建模。
+**WaSHI**（WebAssembly-backed, Solver-independent, High-level modeling Interface）是面向 TypeScript / JavaScript 的代数建模库。您可以像 Python PuLP 一样以直观的代数形式，通过标签模板（`expr`）编写数学表达式，在 **Node.js** 与现代浏览器中直接进行数理优化与约束规划建模。
 
 ---
 
