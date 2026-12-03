@@ -1,5 +1,7 @@
 ---
 layout: home
+title: "WaSHI — ブラウザ・Node.js で動く TypeScript 数理最適化モデラー (WebAssembly)"
+titleTemplate: false
 
 hero:
   text: "TypeScript 数理最適化モデラー"

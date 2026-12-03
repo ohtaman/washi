@@ -43,7 +43,7 @@ export default withMermaid(
   defineConfig({
   title: "WaSHI",
   titleTemplate: ":title | WaSHI — Mathematical Optimization Modeler in TypeScript",
-  description: "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).",
+  description: "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin).",
   base: "/",
   srcExclude: ["RUBRIC.md"],
   cleanUrls: true,
@@ -67,9 +67,15 @@ export default withMermaid(
 
     const canonicalUrl = `${baseDomain}${basePath}${cleanRelativePath}`;
 
-    const pageTitle = pageData.title
-      ? `${pageData.title} | ${siteData.title}`
-      : siteData.title;
+    const pageTitle = !pageData.title
+      ? siteData.title
+      : pageData.title === siteData.title ||
+          pageData.title.startsWith(`${siteData.title} `) ||
+          pageData.title.startsWith(`${siteData.title}—`) ||
+          pageData.title.startsWith(`${siteData.title}|`) ||
+          pageData.titleTemplate === false
+        ? pageData.title
+        : `${pageData.title} | ${siteData.title}`;
     const pageDescription =
       pageData.description ||
       pageData.frontmatter.description ||
@@ -281,7 +287,7 @@ export default withMermaid(
       lang: "en",
       title: "WaSHI",
       titleTemplate: ":title | WaSHI — Mathematical Optimization Modeler in TypeScript",
-      description: "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).",
+      description: "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin).",
       themeConfig: {
         nav: [
           {
