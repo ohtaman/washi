@@ -11,7 +11,7 @@ import {
 } from "./types.js";
 import { type ObjectiveSpec } from "./objective.js";
 import { Var, type VarOptions } from "./variable.js";
-import { LinExpr } from "./expression.js";
+import { LinExpr, type NonlinearAtom, type NonlinearTerm } from "./expression.js";
 import { QuadExpr } from "./quad-expr.js";
 import { Constraint } from "./constraint.js";
 import { BoolVar, BoolExpr } from "./boolean-expr.js";
@@ -56,6 +56,69 @@ import {
   type ColumnGenerationOptions,
   type ColumnGenerationResult,
 } from "../decomposition/index.js";
+
+function isDiscreteNumericVar(v: Var): boolean {
+  return v.type === "Integer" || v.type === "Binary";
+}
+
+function isProvablyIntegerAtom(atom: NonlinearAtom): boolean {
+  switch (atom.kind) {
+    case "abs":
+      return isProvablyIntegerExpr(atom.arg);
+    case "max":
+    case "min":
+      return atom.args.length > 0 && atom.args.every(isProvablyIntegerExpr);
+    case "at":
+      return atom.array.length > 0 && atom.array.every(isProvablyIntegerExpr);
+  }
+}
+
+function hasProvablyIntegerNonlinearTerms(terms: ReadonlyArray<NonlinearTerm>): boolean {
+  for (const nl of terms) {
+    if (nl.coeff === 0) continue;
+    if (!Number.isInteger(nl.coeff) || !isProvablyIntegerAtom(nl.atom)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns `true` iff an objective expression is provably integer-valued for any integer-feasible
+ * assignment (integer constant, Integer/Binary variables with integer coefficients, and recursive
+ * integer nonlinear atoms). Used to strip solver floating-point noise from `objectiveValue`.
+ */
+export function isProvablyIntegerExpr(expr: LinExpr | QuadExpr): boolean {
+  if (!Number.isInteger(expr.constant)) {
+    return false;
+  }
+  if (expr instanceof QuadExpr) {
+    for (const [v, coeff] of expr.linearTerms) {
+      if (coeff === 0) continue;
+      if (!isDiscreteNumericVar(v) || !Number.isInteger(coeff)) {
+        return false;
+      }
+    }
+    for (const term of expr.quadTerms.values()) {
+      if (term.coeff === 0) continue;
+      if (
+        !isDiscreteNumericVar(term.var1) ||
+        !isDiscreteNumericVar(term.var2) ||
+        !Number.isInteger(term.coeff)
+      ) {
+        return false;
+      }
+    }
+    return hasProvablyIntegerNonlinearTerms(expr.nonlinearTerms);
+  }
+  for (const [v, coeff] of expr.terms) {
+    if (coeff === 0) continue;
+    if (!isDiscreteNumericVar(v) || !Number.isInteger(coeff)) {
+      return false;
+    }
+  }
+  return hasProvablyIntegerNonlinearTerms(expr.nonlinearTerms);
+}
 
 /**
  * Valid items that can be added as a constraint to a model.
@@ -1758,9 +1821,11 @@ export class Model {
   }
 
   private wrapSolveOptions(
+    activeSolver: Solver,
     activeOptions: SolveOptions,
     startRevision: number,
-    opId: number
+    opId: number,
+    normalizeObjective: boolean
   ): SolveOptions {
     const userOnProgress = activeOptions.onProgress;
     if (!userOnProgress) {
@@ -1771,6 +1836,42 @@ export class Model {
       onProgress: (event) => {
         if (this.activeOperationId !== opId || this.modelRevision !== startRevision) {
           return;
+        }
+        if (
+          normalizeObjective &&
+          typeof event.objectiveValue === "number" &&
+          Number.isFinite(event.objectiveValue)
+        ) {
+          const normalizedObj = this.normalizeObjectiveValue(
+            event.objectiveValue,
+            activeSolver,
+            activeOptions
+          );
+          if (!Object.is(normalizedObj, event.objectiveValue)) {
+            const hasBound =
+              typeof event.objectiveBound === "number" && Number.isFinite(event.objectiveBound);
+            const absGap = hasBound
+              ? Math.abs(normalizedObj - (event.objectiveBound as number)) + 0
+              : undefined;
+            const nextEvent: typeof event = {
+              ...event,
+              objectiveValue: normalizedObj,
+            };
+            if (hasBound && "absoluteGap" in event && event.absoluteGap !== undefined) {
+              nextEvent.absoluteGap = absGap;
+            }
+            if (hasBound && "relativeGap" in event && event.relativeGap !== undefined) {
+              if (absGap === 0) {
+                nextEvent.relativeGap = 0;
+              } else if (Math.abs(normalizedObj) > 0 && absGap !== undefined) {
+                nextEvent.relativeGap = absGap / Math.abs(normalizedObj);
+              } else {
+                delete nextEvent.relativeGap;
+              }
+            }
+            userOnProgress(nextEvent);
+            return;
+          }
         }
         userOnProgress(event);
       },
@@ -1820,10 +1921,25 @@ export class Model {
     const isRelaxed = (activeOptions.relax ?? activeSolver.options?.relax) === true;
     if (
       !isRelaxed &&
-      (v.type === "Integer" || v.type === "Binary") &&
+      isDiscreteNumericVar(v) &&
       Math.abs(val - Math.round(val)) <= 1e-5
     ) {
       return Math.round(val) + 0;
+    }
+    return val;
+  }
+
+  private normalizeObjectiveValue(
+    val: number,
+    activeSolver: Solver,
+    activeOptions: SolverOptions
+  ): number {
+    const isRelaxed = (activeOptions.relax ?? activeSolver.options?.relax) === true;
+    if (!isRelaxed && isProvablyIntegerExpr(this._objectiveExpr)) {
+      const rounded = Math.round(val);
+      if (Number.isSafeInteger(rounded) && Math.abs(val - rounded) <= 1e-5) {
+        return rounded + 0;
+      }
     }
     return val;
   }
@@ -2009,7 +2125,7 @@ export class Model {
       );
     }
 
-    const effectiveOptions = this.wrapSolveOptions(activeOptions, startRevision, opId);
+    const effectiveOptions = this.wrapSolveOptions(activeSolver, activeOptions, startRevision, opId, true);
 
     let result: SolverResult;
     try {
@@ -2030,26 +2146,62 @@ export class Model {
     const hasPrimal = this.hasPrimalFromResult(result);
 
     this.hasPrimalSolution = hasPrimal;
-    this.objectiveValue =
+    const isRelaxed = (activeOptions.relax ?? activeSolver.options?.relax) === true;
+    const isProvablyIntObj = !isRelaxed && isProvablyIntegerExpr(this._objectiveExpr);
+    const rawObjectiveValue =
       hasPrimal && typeof result.objectiveValue === "number" && Number.isFinite(result.objectiveValue)
         ? result.objectiveValue
         : null;
+    this.objectiveValue =
+      rawObjectiveValue !== null
+        ? this.normalizeObjectiveValue(rawObjectiveValue, activeSolver, activeOptions)
+        : null;
 
-    this.objectiveBound =
+    const rawObjectiveBound =
       typeof result.objectiveBound === "number" && Number.isFinite(result.objectiveBound)
         ? result.objectiveBound
         : undefined;
+    this.objectiveBound =
+      isProvablyIntObj &&
+      this.status === "Optimal" &&
+      this.objectiveValue !== null &&
+      rawObjectiveBound !== undefined &&
+      Math.abs(rawObjectiveBound - this.objectiveValue) <= 1e-5
+        ? this.objectiveValue
+        : rawObjectiveBound;
     const resolvedRelativeGap =
       typeof result.relativeGap === "number" && Number.isFinite(result.relativeGap)
         ? result.relativeGap
         : undefined;
-    this.relativeGap = resolvedRelativeGap;
+    const objectiveWasNormalized =
+      rawObjectiveValue !== null &&
+      this.objectiveValue !== null &&
+      !Object.is(rawObjectiveValue, this.objectiveValue);
+    const boundWasNormalized =
+      rawObjectiveBound !== undefined &&
+      this.objectiveBound !== undefined &&
+      !Object.is(rawObjectiveBound, this.objectiveBound);
     this.absoluteGap =
-      typeof result.absoluteGap === "number" && Number.isFinite(result.absoluteGap)
-        ? result.absoluteGap
-        : this.objectiveValue !== null && this.objectiveBound !== undefined
-          ? Math.abs(this.objectiveValue - this.objectiveBound)
-          : undefined;
+      (objectiveWasNormalized || boundWasNormalized) &&
+      this.objectiveValue !== null &&
+      this.objectiveBound !== undefined
+        ? Math.abs(this.objectiveValue - this.objectiveBound) + 0
+        : typeof result.absoluteGap === "number" && Number.isFinite(result.absoluteGap)
+          ? result.absoluteGap
+          : this.objectiveValue !== null && this.objectiveBound !== undefined
+            ? Math.abs(this.objectiveValue - this.objectiveBound)
+            : undefined;
+    this.relativeGap =
+      (objectiveWasNormalized || boundWasNormalized) &&
+      resolvedRelativeGap !== undefined &&
+      this.objectiveValue !== null &&
+      this.absoluteGap !== undefined
+        ? this.absoluteGap === 0
+          ? 0
+          : Math.abs(this.objectiveValue) > 0
+            ? this.absoluteGap / Math.abs(this.objectiveValue)
+            : undefined
+        : resolvedRelativeGap;
 
     const setOwnProperty = <T>(record: Record<string, T>, key: string, value: T) => {
       Object.defineProperty(record, key, {
@@ -2251,7 +2403,7 @@ export class Model {
       );
     }
 
-    const effectiveOptions = this.wrapSolveOptions(activeOptions, startRevision, opId);
+    const effectiveOptions = this.wrapSolveOptions(activeSolver, activeOptions, startRevision, opId, false);
 
     const setOwnProperty = <T>(record: Record<string, T>, key: string, value: T) => {
       Object.defineProperty(record, key, {
