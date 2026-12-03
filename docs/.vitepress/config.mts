@@ -43,7 +43,7 @@ export default withMermaid(
   defineConfig({
   title: "WaSHI",
   titleTemplate: ":title | WaSHI — Mathematical Optimization Modeler in TypeScript",
-  description: "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin).",
+  description: "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).",
   base: "/",
   srcExclude: ["RUBRIC.md"],
   cleanUrls: true,
@@ -275,7 +275,7 @@ export default withMermaid(
     ["meta", { property: "og:image", content: "https://washi.ohtaman.dev/washi-logo.png" }],
     ["meta", { name: "twitter:card", content: "summary" }],
     ["meta", { name: "twitter:image", content: "https://washi.ohtaman.dev/washi-logo.png" }],
-    ["meta", { name: "keywords", content: "typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly" }],
+    ["meta", { name: "keywords", content: "typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm" }],
     // Load Service Worker
     ["script", { src: "/coi-serviceworker.js" }],
     // Google Tag (GA4), injected only when GOOGLE_TAG_ID is provided at build time
@@ -287,7 +287,7 @@ export default withMermaid(
       lang: "en",
       title: "WaSHI",
       titleTemplate: ":title | WaSHI — Mathematical Optimization Modeler in TypeScript",
-      description: "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin).",
+      description: "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).",
       themeConfig: {
         nav: [
           {

@@ -1,7 +1,7 @@
 {
   "label": "日本語",
   "titleTemplate": ":title | WaSHI — TypeScript 数理最適化モデラー",
-  "description": "ブラウザと Node.js で動作する WebAssembly ベースの数理最適化・制約プログラミング向け TypeScript / JavaScript 代数モデラー（LP, MIP, 凸QP, CP, SMT；HiGHS・Pumpkin 同梱）",
+  "description": "TypeScript & JavaScript 向け数理最適化と制約プログラミングのための代数モデラー（LP, MIP, 凸QP, CP, SMT）",
   "nav": [
     {
       "text": "はじめに",

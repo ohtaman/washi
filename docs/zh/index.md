@@ -1,6 +1,6 @@
 ---
 layout: home
-title: "WaSHI — 面向浏览器与 Node.js 的 TypeScript 数理优化建模器 (WebAssembly)"
+title: "WaSHI — TypeScript 数理优化建模器"
 titleTemplate: false
 
 hero:

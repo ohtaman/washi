@@ -407,9 +407,7 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     const content = fs.readFileSync(vitepressConfigPath, "utf-8");
 
     expect(content).toContain('titleTemplate: ":title | WaSHI — Mathematical Optimization Modeler in TypeScript"');
-    expect(content).toContain(
-      'description: "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin)."'
-    );
+    expect(content).toContain('description: "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT)."');
 
     // Open Graph meta tags
     expect(content).toMatch(/\["meta",\s*\{\s*property:\s*"og:type",\s*content:\s*"website"\s*\}\]/);
@@ -421,7 +419,7 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(content).toMatch(/\["meta",\s*\{\s*name:\s*"twitter:image",\s*content:\s*"https:\/\/washi\.ohtaman\.dev\/washi-logo\.png"\s*\}\]/);
 
     // Meta keywords
-    expect(content).toContain("typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly");
+    expect(content).toContain("typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm");
   });
 
   it("avoids duplicating site title in og:title and twitter:title via transformHead", async () => {
@@ -443,7 +441,7 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       return (await vitepressConfig.transformHead!({ pageData, siteData } as TransformCtx)) ?? [];
     };
 
-    const enHomeTitle = "WaSHI — Browser & Node.js Mathematical Optimization in TypeScript (WebAssembly)";
+    const enHomeTitle = "WaSHI — Mathematical Optimization Modeler in TypeScript";
     const homeHead = await runHead({
       relativePath: "index.md",
       title: enHomeTitle,
@@ -1062,14 +1060,14 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
   itSiteAndDemoDist("verifies emitted HTML in dist/site and dist/demo contains configured SEO tags and localized titles", () => {
     expect(fs.existsSync(siteDistPath)).toBe(true);
 
-    const enTitleEscaped = "WaSHI — Browser &amp; Node.js Mathematical Optimization in TypeScript (WebAssembly)";
+    const enTitle = "WaSHI — Mathematical Optimization Modeler in TypeScript";
     const enDesc =
-      "WebAssembly algebraic modeler for mathematical optimization & constraint programming in browsers and Node.js with TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT; bundled HiGHS & Pumpkin).";
+      "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).";
     const enHtml = fs.readFileSync(path.resolve(siteDistPath, "index.html"), "utf-8");
-    expect(enHtml).toContain(`<title>${enTitleEscaped}</title>`);
+    expect(enHtml).toContain(`<title>${enTitle}</title>`);
     expect(enHtml).not.toContain("WaSHI | WaSHI");
-    expect(enHtml).toContain(`property="og:title" content="${enTitleEscaped}"`);
-    expect(enHtml).toContain(`name="twitter:title" content="${enTitleEscaped}"`);
+    expect(enHtml).toContain(`property="og:title" content="${enTitle}"`);
+    expect(enHtml).toContain(`name="twitter:title" content="${enTitle}"`);
     expect(enHtml).toContain(`name="description" content="${enDesc}"`);
     expect(enHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/"');
     expect(enHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/"');
@@ -1078,12 +1076,12 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(enHtml).toContain('property="og:image" content="https://washi.ohtaman.dev/washi-logo.png"');
     expect(enHtml).toContain('name="twitter:card" content="summary"');
     expect(enHtml).toContain('name="twitter:image" content="https://washi.ohtaman.dev/washi-logo.png"');
-    expect(enHtml).toContain('name="keywords" content="typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly"');
+    expect(enHtml).toContain('name="keywords" content="typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm"');
     expect(enHtml).not.toContain('"/washi/');
 
-    const jaTitle = "WaSHI — \u30d6\u30e9\u30a6\u30b6\u30fbNode.js \u3067\u52d5\u304f TypeScript \u6570\u7406\u6700\u9069\u5316\u30e2\u30c7\u30e9\u30fc (WebAssembly)";
+    const jaTitle = "WaSHI — TypeScript \u6570\u7406\u6700\u9069\u5316\u30e2\u30c7\u30e9\u30fc";
     const jaDesc =
-      "\u30d6\u30e9\u30a6\u30b6\u3068 Node.js \u3067\u52d5\u4f5c\u3059\u308b WebAssembly \u30d9\u30fc\u30b9\u306e\u6570\u7406\u6700\u9069\u5316\u30fb\u5236\u7d04\u30d7\u30ed\u30b0\u30e9\u30df\u30f3\u30b0\u5411\u3051 TypeScript / JavaScript \u4ee3\u6570\u30e2\u30c7\u30e9\u30fc\uff08LP, MIP, \u51f8QP, CP, SMT\uff1bHiGHS\u30fbPumpkin \u540c\u68b1\uff09";
+      "TypeScript & JavaScript \u5411\u3051\u6570\u7406\u6700\u9069\u5316\u3068\u5236\u7d04\u30d7\u30ed\u30b0\u30e9\u30df\u30f3\u30b0\u306e\u305f\u3081\u306e\u4ee3\u6570\u30e2\u30c7\u30e9\u30fc\uff08LP, MIP, \u51f8QP, CP, SMT\uff09";
     const jaHtml = fs.readFileSync(path.resolve(siteDistPath, "ja/index.html"), "utf-8");
     expect(jaHtml).toContain(`<title>${jaTitle}</title>`);
     expect(jaHtml).not.toContain("WaSHI | WaSHI");
@@ -1093,9 +1091,9 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(jaHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/ja/"');
     expect(jaHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/ja/"');
 
-    const zhTitle = "WaSHI — \u9762\u5411\u6d4f\u89c8\u5668\u4e0e Node.js \u7684 TypeScript \u6570\u7406\u4f18\u5316\u5efa\u6a21\u5668 (WebAssembly)";
+    const zhTitle = "WaSHI — TypeScript \u6570\u7406\u4f18\u5316\u5efa\u6a21\u5668";
     const zhDesc =
-      "\u9762\u5411\u6d4f\u89c8\u5668\u4e0e Node.js \u7684 WebAssembly \u6570\u7406\u4f18\u5316\u4e0e\u7ea6\u675f\u7f16\u7a0b TypeScript / JavaScript \u4ee3\u6570\u5efa\u6a21\u5668\uff08LP, MIP, \u51f8QP, CP, SMT\uff1b\u5185\u7f6e HiGHS \u4e0e Pumpkin\uff09";
+      "\u9002\u7528\u4e8e TypeScript \u4e0e JavaScript \u7684\u6570\u7406\u4f18\u5316\u4e0e\u7ea6\u675f\u7f16\u7a0b\u4ee3\u6570\u5efa\u6a21\u5668\uff08LP, MIP, \u51f8QP, CP, SMT\uff09";
     const zhHtml = fs.readFileSync(path.resolve(siteDistPath, "zh/index.html"), "utf-8");
     expect(zhHtml).toContain(`<title>${zhTitle}</title>`);
     expect(zhHtml).not.toContain("WaSHI | WaSHI");
