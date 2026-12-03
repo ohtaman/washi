@@ -766,6 +766,9 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(skillContent).toContain("node_modules/@ohtaman/washi/docs/getting-started/ai-agents.md");
     expect(skillContent).not.toContain("](../../");
     expect(skillContent).toContain("toLpString()");
+    expect(skillContent).toMatch(/optional debugging/i);
+    expect(skillContent).toMatch(/context window/i);
+    expect(skillContent).toMatch(/small[\s\S]*reproduction|small fixture|small models/i);
     expect(skillContent).toContain("verify()");
     expect(skillContent).toContain("unsatCore");
     expect(skillContent).toContain("conflicts");
@@ -986,7 +989,7 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
       return runner(...paramValues);
     };
 
-    // Recipe 1: MIP + toLpString() + verify()
+    // Recipe 1: MIP + verify() (no unconditional lpText dump)
     const mipRes = await runBlockFunction(skillCodeBlocks[0], "solveAndVerifyMip()");
     expect(mipRes.status).toBe("Optimal");
     expect(mipRes.valid).toBe(true);
@@ -994,21 +997,16 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
     expect(mipRes.quantities).toEqual({ desk: 20, chair: 10 });
     expect(mipRes.lineOpen).toBe(1);
     expect(mipRes.objectiveValue).toBeCloseTo(1080, 6);
-    expect(mipRes.lpText).toContain("Maximize");
-    expect(mipRes.lpText).toContain("wood_limit:");
-    expect(mipRes.lpText).toContain("labor_limit:");
-    expect(mipRes.lpText).toContain("closed_line_zero_output:");
+    expect("lpText" in mipRes).toBe(false);
 
-    // Recipe 2: Convex QP + toLpString() + verify()
+    // Recipe 2: Convex QP + verify() (no unconditional lpText dump)
     const qpRes = await runBlockFunction(skillCodeBlocks[1], "solveAndVerifyQp()");
     expect(qpRes.status).toBe("Optimal");
     expect(qpRes.valid).toBe(true);
     expect(qpRes.x).toBeCloseTo(2, 5);
     expect(qpRes.y).toBeCloseTo(2, 5);
     expect(qpRes.objectiveValue).toBeCloseTo(8, 5);
-    expect(qpRes.lpText).toContain("Minimize");
-    expect(qpRes.lpText).toContain("[ 2 x ^ 2 + 2 y ^ 2 ] / 2");
-    expect(qpRes.lpText).toContain("target_total:");
+    expect("lpText" in qpRes).toBe(false);
 
     // Recipe 3: Z3 unsatCore diagnosis & sat verification
     try {

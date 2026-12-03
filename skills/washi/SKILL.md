@@ -72,10 +72,10 @@ For full examples, see [`docs/guide/decomposition.md`](https://github.com/ohtama
 
 ## 3. Model Inspection (`toLpString`)
 
-Before solving or when debugging formulation bugs:
+`m.solve()` and `m.check()` already run model integrity validation automatically (variable ownership across `Model` instances, `lb <= ub`, finite `initialValue` within bounds/integrality tolerance `1e-6`, and finite coefficients), so `m.toLpString()` is an **optional debugging utility** rather than a routine step in every solve:
 
-- **Integrity check & LP export**: `m.toLpString()` validates model integrity (variable ownership across `Model` instances, `lb <= ub`, finite `initialValue` within bounds/integrality tolerance `1e-6`, and finite coefficients) and exports the numeric LP / MIP / QP formulation in CPLEX LP format (`Maximize` / `Minimize`, `Subject To`, `Bounds`, `General`, `Binary`, `End`).
-- **What to check**: Inspect the exported text to confirm objective sense, signs, coefficients, and right-hand sides match the mathematical specification.
+- **Avoid dumping large models**: Do **not** print `m.toLpString()` to stdout or return `lpText` unconditionally on realistic or large models (hundreds or thousands of variables/constraints)—full LP dumps bloat your context window. For production-sized models, read the TypeScript modeling code directly and rely on `m.verify()` and `m.check()`.
+- **Targeted debugging on small reproductions**: Use `m.toLpString()` selectively on a **small toy reproduction** (or write it to a file and inspect specific lines) when diagnosing subtle objective sense, sign, coefficient, or RHS bugs via CPLEX LP format (`Maximize` / `Minimize`, `Subject To`, `Bounds`, `General`, `Binary`, `End`).
 - **Scope caveat**: Propositional `BoolVar`s and logical/CP constraints (`BoolExpr`) are omitted from CPLEX LP output.
 
 ---
@@ -99,7 +99,7 @@ Never report a model solution as final without executing the verification step:
 
 ## 5. Executable Workflow Recipes
 
-### Recipe 1: MIP Formulation, `toLpString()` Inspection & `verify()` Verification
+### Recipe 1: MIP Formulation & `verify()` Verification
 
 ```ts
 import { Model, expr, dot, sum, maximize } from "@ohtaman/washi";
@@ -122,18 +122,14 @@ export async function solveAndVerifyMip() {
     name: "closed_line_zero_output",
   });
 
-  // 1. Pre-solve integrity validation & LP formulation inspection
-  const lpText = m.toLpString();
-
-  // 2. Solve with default HiGHS solver
+  // 1. Solve with default HiGHS solver (runs integrity checks automatically)
   const status = await m.solve();
 
-  // 3. Mandatory independent solution verification
+  // 2. Mandatory independent solution verification
   const report = m.verify();
 
   return {
     status,
-    lpText,
     objectiveValue: m.objectiveValue,
     quantities: { desk: qty.desk.value, chair: qty.chair.value },
     lineOpen: lineOpen.value,
@@ -156,13 +152,11 @@ export async function solveAndVerifyQp() {
   m.objective(minimize(expr`${x}^2 + ${y}^2`));
   m.constraint(expr`${x} + ${y} >= 4`, "target_total");
 
-  const lpText = m.toLpString();
   const status = await m.solve();
   const report = m.verify();
 
   return {
     status,
-    lpText,
     objectiveValue: m.objectiveValue,
     x: x.value,
     y: y.value,
