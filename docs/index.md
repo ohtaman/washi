@@ -1,5 +1,7 @@
 ---
 layout: home
+title: "WaSHI — Mathematical Optimization Modeler in TypeScript"
+titleTemplate: false
 
 hero:
   text: "Mathematical Optimization Modeler in TypeScript"

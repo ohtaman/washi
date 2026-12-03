@@ -67,9 +67,15 @@ export default withMermaid(
 
     const canonicalUrl = `${baseDomain}${basePath}${cleanRelativePath}`;
 
-    const pageTitle = pageData.title
-      ? `${pageData.title} | ${siteData.title}`
-      : siteData.title;
+    const pageTitle = !pageData.title
+      ? siteData.title
+      : pageData.title === siteData.title ||
+          pageData.title.startsWith(`${siteData.title} `) ||
+          pageData.title.startsWith(`${siteData.title}—`) ||
+          pageData.title.startsWith(`${siteData.title}|`) ||
+          pageData.titleTemplate === false
+        ? pageData.title
+        : `${pageData.title} | ${siteData.title}`;
     const pageDescription =
       pageData.description ||
       pageData.frontmatter.description ||
@@ -269,7 +275,7 @@ export default withMermaid(
     ["meta", { property: "og:image", content: "https://washi.ohtaman.dev/washi-logo.png" }],
     ["meta", { name: "twitter:card", content: "summary" }],
     ["meta", { name: "twitter:image", content: "https://washi.ohtaman.dev/washi-logo.png" }],
-    ["meta", { name: "keywords", content: "typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly" }],
+    ["meta", { name: "keywords", content: "typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm" }],
     // Load Service Worker
     ["script", { src: "/coi-serviceworker.js" }],
     // Google Tag (GA4), injected only when GOOGLE_TAG_ID is provided at build time

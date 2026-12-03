@@ -419,7 +419,57 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(content).toMatch(/\["meta",\s*\{\s*name:\s*"twitter:image",\s*content:\s*"https:\/\/washi\.ohtaman\.dev\/washi-logo\.png"\s*\}\]/);
 
     // Meta keywords
-    expect(content).toContain("typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly");
+    expect(content).toContain("typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm");
+  });
+
+  it("avoids duplicating site title in og:title and twitter:title via transformHead", async () => {
+    type TransformCtx = Parameters<NonNullable<typeof vitepressConfig.transformHead>>[0];
+    const runHead = async (overrides: Partial<PageData>): Promise<HeadConfig[]> => {
+      const pageData: PageData = {
+        relativePath: "index.md",
+        filePath: "index.md",
+        title: "WaSHI",
+        titleTemplate: ":title | WaSHI",
+        description: "Test Description",
+        headers: [],
+        frontmatter: {},
+        params: {},
+        isNotFound: false,
+        ...overrides,
+      };
+      const siteData = { title: "WaSHI", description: "Site Description" } as SiteData;
+      return (await vitepressConfig.transformHead!({ pageData, siteData } as TransformCtx)) ?? [];
+    };
+
+    const enHomeTitle = "WaSHI — Mathematical Optimization Modeler in TypeScript";
+    const homeHead = await runHead({
+      relativePath: "index.md",
+      title: enHomeTitle,
+      titleTemplate: false,
+    });
+    expect(homeHead).toContainEqual(["meta", { property: "og:title", content: enHomeTitle }]);
+    expect(homeHead).toContainEqual(["meta", { name: "twitter:title", content: enHomeTitle }]);
+
+    const brandOnlyHead = await runHead({
+      relativePath: "index.md",
+      title: "WaSHI",
+    });
+    expect(brandOnlyHead).toContainEqual(["meta", { property: "og:title", content: "WaSHI" }]);
+    expect(brandOnlyHead).toContainEqual(["meta", { name: "twitter:title", content: "WaSHI" }]);
+
+    const innerHead = await runHead({
+      relativePath: "getting-started/runtimes.md",
+      title: "Runtime Environments",
+      titleTemplate: ":title | WaSHI",
+    });
+    expect(innerHead).toContainEqual([
+      "meta",
+      { property: "og:title", content: "Runtime Environments | WaSHI" },
+    ]);
+    expect(innerHead).toContainEqual([
+      "meta",
+      { name: "twitter:title", content: "Runtime Environments | WaSHI" },
+    ]);
   });
 
   it("emits spec-compliant llms.txt describedby and raw Markdown alternate links via transformHead and keeps Getting Started sidebars focused on human setup guides", async () => {
@@ -1010,9 +1060,15 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
   itSiteAndDemoDist("verifies emitted HTML in dist/site and dist/demo contains configured SEO tags and localized titles", () => {
     expect(fs.existsSync(siteDistPath)).toBe(true);
 
+    const enTitle = "WaSHI — Mathematical Optimization Modeler in TypeScript";
+    const enDesc =
+      "WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT).";
     const enHtml = fs.readFileSync(path.resolve(siteDistPath, "index.html"), "utf-8");
-    expect(enHtml).toContain("<title>WaSHI | WaSHI — Mathematical Optimization Modeler in TypeScript</title>");
-    expect(enHtml).toContain('name="description" content="WebAssembly-backed Algebraic Modeler for Mathematical Optimization & Constraint Programming in TypeScript & JavaScript (LP, MIP, Convex QP, CP, SMT)."');
+    expect(enHtml).toContain(`<title>${enTitle}</title>`);
+    expect(enHtml).not.toContain("WaSHI | WaSHI");
+    expect(enHtml).toContain(`property="og:title" content="${enTitle}"`);
+    expect(enHtml).toContain(`name="twitter:title" content="${enTitle}"`);
+    expect(enHtml).toContain(`name="description" content="${enDesc}"`);
     expect(enHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/"');
     expect(enHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/"');
     expect(enHtml).toContain('property="og:type" content="website"');
@@ -1020,23 +1076,37 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(enHtml).toContain('property="og:image" content="https://washi.ohtaman.dev/washi-logo.png"');
     expect(enHtml).toContain('name="twitter:card" content="summary"');
     expect(enHtml).toContain('name="twitter:image" content="https://washi.ohtaman.dev/washi-logo.png"');
-    expect(enHtml).toContain('name="keywords" content="typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly"');
+    expect(enHtml).toContain('name="keywords" content="typescript, optimization, mathematical-programming, constraint-programming, linear-programming, mip, cp, lcg, smt, highs, pumpkin, z3, pulp, jump, webassembly, wasm"');
     expect(enHtml).not.toContain('"/washi/');
 
+    const jaTitle = "WaSHI — TypeScript \u6570\u7406\u6700\u9069\u5316\u30e2\u30c7\u30e9\u30fc";
+    const jaDesc =
+      "TypeScript & JavaScript \u5411\u3051\u6570\u7406\u6700\u9069\u5316\u3068\u5236\u7d04\u30d7\u30ed\u30b0\u30e9\u30df\u30f3\u30b0\u306e\u305f\u3081\u306e\u4ee3\u6570\u30e2\u30c7\u30e9\u30fc\uff08LP, MIP, \u51f8QP, CP, SMT\uff09";
     const jaHtml = fs.readFileSync(path.resolve(siteDistPath, "ja/index.html"), "utf-8");
-    expect(jaHtml).toContain("<title>WaSHI | WaSHI — TypeScript 数理最適化\u30e2\u30c7\u30e9\u30fc</title>");
-    expect(jaHtml).toContain('name="description" content="TypeScript & JavaScript 向\u3051数理最適化\u3068制約\u30d7\u30ed\u30b0\u30e9\u30df\u30f3\u30b0\u306e\u305f\u3081\u306e代数\u30e2\u30c7\u30e9\u30fc（LP, MIP, 凸QP, CP, SMT）"');
+    expect(jaHtml).toContain(`<title>${jaTitle}</title>`);
+    expect(jaHtml).not.toContain("WaSHI | WaSHI");
+    expect(jaHtml).toContain(`property="og:title" content="${jaTitle}"`);
+    expect(jaHtml).toContain(`name="twitter:title" content="${jaTitle}"`);
+    expect(jaHtml).toContain(`name="description" content="${jaDesc}"`);
     expect(jaHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/ja/"');
     expect(jaHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/ja/"');
 
+    const zhTitle = "WaSHI — TypeScript \u6570\u7406\u4f18\u5316\u5efa\u6a21\u5668";
+    const zhDesc =
+      "\u9002\u7528\u4e8e TypeScript \u4e0e JavaScript \u7684\u6570\u7406\u4f18\u5316\u4e0e\u7ea6\u675f\u7f16\u7a0b\u4ee3\u6570\u5efa\u6a21\u5668\uff08LP, MIP, \u51f8QP, CP, SMT\uff09";
     const zhHtml = fs.readFileSync(path.resolve(siteDistPath, "zh/index.html"), "utf-8");
-    expect(zhHtml).toContain("<title>WaSHI | WaSHI — TypeScript 数理优化建模器</title>");
-    expect(zhHtml).toContain('name="description" content="适用于 TypeScript 与 JavaScript 的数理优化与约束编程代数建模器（LP, MIP, 凸QP, CP, SMT）"');
+    expect(zhHtml).toContain(`<title>${zhTitle}</title>`);
+    expect(zhHtml).not.toContain("WaSHI | WaSHI");
+    expect(zhHtml).toContain(`property="og:title" content="${zhTitle}"`);
+    expect(zhHtml).toContain(`name="twitter:title" content="${zhTitle}"`);
+    expect(zhHtml).toContain(`name="description" content="${zhDesc}"`);
     expect(zhHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/zh/"');
     expect(zhHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/zh/"');
 
-    // Verify subpage canonical URLs and llms.txt / Markdown discovery links
+    // Verify subpage canonical URLs, clean "<Page Title> | WaSHI ..." titles, and llms.txt discovery links
     const subpageHtml = fs.readFileSync(path.resolve(siteDistPath, "getting-started/ai-agents.html"), "utf-8");
+    expect(subpageHtml).toMatch(/<title>[^<]+ \| WaSHI — Mathematical Optimization Modeler in TypeScript<\/title>/);
+    expect(subpageHtml).toMatch(/property="og:title" content="[^"]+ \| WaSHI"/);
     expect(subpageHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/getting-started/ai-agents"');
     expect(subpageHtml).toContain('property="og:url" content="https://washi.ohtaman.dev/getting-started/ai-agents"');
     expect(subpageHtml).toContain('property="og:type" content="article"');
@@ -1044,10 +1114,13 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(subpageHtml).toContain('link rel="alternate" type="text/markdown" href="/getting-started/ai-agents.md"');
 
     const codingAgentsHtml = fs.readFileSync(path.resolve(siteDistPath, "getting-started/coding-agents.html"), "utf-8");
+    expect(codingAgentsHtml).toMatch(/<title>[^<]+ \| WaSHI — Mathematical Optimization Modeler in TypeScript<\/title>/);
+    expect(codingAgentsHtml).toMatch(/property="og:title" content="[^"]+ \| WaSHI"/);
     expect(codingAgentsHtml).toContain('link rel="canonical" href="https://washi.ohtaman.dev/getting-started/coding-agents"');
     expect(codingAgentsHtml).toContain('link rel="alternate" type="text/markdown" href="/getting-started/coding-agents.md"');
     expect(fs.existsSync(path.resolve(siteDistPath, "getting-started/coding-agents.md"))).toBe(true);
-    expect(fs.existsSync(path.resolve(siteDistPath, "ja/getting-started/coding-agents.html"))).toBe(true);
+    const jaCodingAgentsHtml = fs.readFileSync(path.resolve(siteDistPath, "ja/getting-started/coding-agents.html"), "utf-8");
+    expect(jaCodingAgentsHtml).toMatch(/<title>[^<]+ \| WaSHI — TypeScript \u6570\u7406\u6700\u9069\u5316\u30e2\u30c7\u30e9\u30fc<\/title>/);
     expect(fs.existsSync(path.resolve(siteDistPath, "zh/getting-started/coding-agents.html"))).toBe(true);
 
     // Removed pages must not exist in built dist/site

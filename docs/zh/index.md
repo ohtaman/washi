@@ -1,5 +1,7 @@
 ---
 layout: home
+title: "WaSHI — TypeScript 数理优化建模器"
+titleTemplate: false
 
 hero:
   text: "TypeScript 数理优化建模器"
