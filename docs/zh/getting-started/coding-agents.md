@@ -29,8 +29,9 @@ npm install @ohtaman/washi
 | **Agent Skill** *(推荐)* | Claude Code、Cursor、Codex、Antigravity、Gemini CLI | 运行 `npx skills add ohtaman/washi` |
 | **IDE `@Docs` 索引** | Cursor、Windsurf | 添加 `https://washi.ohtaman.dev/llms.txt` 或 `https://washi.ohtaman.dev/llms-full.txt` |
 | **Context7 MCP** | 支持 MCP 的助手 | 引用库 ID `/ohtaman/washi` |
+| **网页对话知识库** | Claude.ai（Projects）、ChatGPT（Custom GPTs）、Gemini（Gems） | 上传或粘贴 `skills/washi/SKILL.md`（部分网页预览如 Gemini Canvas 无法直接抓取 `llms.txt`） |
 
-安装 Agent Skill 后，会将 `SKILL.md` 配置到编程助手的技能目录中。它帮助助手掌握求解器选型、`expr` 建模，以及使用 `m.toLpString()`、`m.verify()` 和 `m.check()` 进行调试。
+安装统一的 `washi` Agent Skill 后，会将 `SKILL.md` 与 `references/single-html.md` 配置到编程助手的技能目录中。它帮助助手掌握求解器选型、`expr` 建模、离线单文件 HTML 打包，以及使用 `m.toLpString()`、`m.verify()` 和 `m.check()` 进行调试。
 
 ---
 
@@ -126,11 +127,31 @@ npm install @ohtaman/washi
 
 ---
 
-## 4. 应用打包与分发提示词（单文件 HTML、桌面端与移动端）
+## 4. 应用打包与分发提示词（单文件 HTML、链接分享、桌面端与移动端）
 
-命令行脚本验证通过后，您可以让编程助手将同一模型打包为单文件网页工具或离线应用。
+命令行脚本验证通过后，或直接在 AI HTML 预览界面中，您可以将同一模型打包为在线单文件预览、零网络离线 `.html` 文件或桌面端/移动端应用。
 
-### 零服务器单文件 `.html` 工具（双击本地文件 `file://` 即用）
+### 托管 AI 预览与即时链接分享（`*-inline.js` + ESM）
+
+通过 **ESM（`<script type="module">`）** 加载自注册内联 WASM 包（`solvers/highs-inline.js` 与 `solvers/pumpkin-inline.js`）并传入 `{ useWorker: false, timeLimit: 5 }`，可同时绕过 `connect-src 'none'`（禁止 `fetch()` `.wasm`）与 `worker-src`（禁止 Web Worker）的限制，在 **Claude.ai Artifacts**、**ChatGPT / Codex 内联可视化**、**Gemini Canvas** 与 **Google Sites** 上统一稳定运行：
+
+```text
+请使用 @ohtaman/washi 的 ESM（<script type="module">）与内联 WASM 包创建一个自包含单文件 HTML 优化应用，确保在托管 AI 沙箱中不发生任何 .wasm fetch() 请求：
+- 从 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js" 导入 Model、expr、maximize。
+- 在求解前通过副作用导入加载 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" 与 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"。
+- 在 m.solve(...) 与 m.check(...) 中传入 { useWorker: false, timeLimit: 5 }，并对所有可行解调用 m.verify() 校验。
+- 提供交互式输入控件、最优结果展示，并在不可行时通过 await m.check({ solver: "pumpkin", useWorker: false }) 诊断冲突原因。
+```
+
+**各平台实测分享方式**：
+- **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（需使用 `*-inline.js` + `{ useWorker: false }`）；可直接分享发布链接或下载 `.html` 文件。
+- **Gemini Canvas**：`useWorker: false` 与默认 `useWorker: true` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
+- **ChatGPT 与 Codex**：内联可视化均已实测通过（需使用 `*-inline.js` + `{ useWorker: false }`；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
+- **Antigravity**：内置 HTML 工件预览的 CSP 缺少 `'wasm-unsafe-eval'`，无法在预览窗格中编译 WebAssembly；请通过本地服务器配合内置浏览器预览，或直接在 Chrome/Safari 中打开导出的 `.html` 文件。
+
+### 零服务器单文件 `.html` 工具（双击 `file://` 运行与零网络离线打包）
+
+若需依赖 HTTPS CDN 的轻量单文件 `.html` 工具（双击 `file://` 即用）：
 
 ```text
 请将这个 @ohtaman/washi 优化模型打包为单个自包含的 .html 文件（内联 HTML、CSS 与 JavaScript），以便团队成员直接双击本地 .html 文件（file://）打开使用。
@@ -139,7 +160,19 @@ npm install @ohtaman/washi
 - 每次求得可行解后均调用 m.verify() 进行校验。
 ```
 
-**`file://` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行；在 `window.origin === "null"` 的不透明源下，HiGHS 与 Pumpkin 会自动在主线程运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
+若需将 `@ohtaman/washi` 与 React、Chart.js、KaTeX 等第三方 npm 库一起打包为**零网络请求的完全离线单文件 `.html`**，以便通过邮件或 Slack 直接分发给离线或内网用户：
+
+```text
+请阅读 skills/washi/references/single-html.md（或 node_modules/@ohtaman/washi/skills/washi/references/single-html.md），使用 Vite + vite-plugin-singlefile + gzip 压缩 WASM 将该 @ohtaman/washi 应用打包为零网络请求的单个 dist/index.html。
+- 仅打入实际使用的求解器（HiGHS 和/或 Pumpkin），传入 { useWorker: false, timeLimit: 5 }，并校验 m.verify().valid === true。
+- 在无头 Chromium 中通过 file:// 打开 dist/index.html，确认零外部 HTTP 请求且零控制台报错。
+```
+
+**`file://` 与 `useWorker` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行；在 `window.origin === "null"` 的不透明源下，HiGHS 与 Pumpkin 会自动在主线程运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
+
+> [!TIP]
+> **何时保留默认 `useWorker: true` 与何时使用 `{ useWorker: false }`**:
+> 在常规 `http(s):` Web 应用、Gemini Canvas 与 Google Sites 中，请保留默认的 `useWorker: true`，以避免界面卡顿、支持 `AbortSignal` 立即终止求解、支持 `onProgress` 实时重绘并隔离崩溃。仅在禁止 Web Worker 的沙箱（Claude Artifacts、ChatGPT/Codex 内联可视化）与离线 `file://` 构建中使用 `{ useWorker: false }`（并配合 `timeLimit` 防止长时卡顿）。
 
 ### 离线桌面端与移动端应用（Vite + Tauri / Capacitor / PWA）
 

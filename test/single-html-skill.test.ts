@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { build as viteBuild, type Plugin } from "vite";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const skillPath = path.join(repoRoot, "skills/washi-single-html/SKILL.md");
+const skillPath = path.join(repoRoot, "skills/washi/references/single-html.md");
 
 interface PackageJsonShape {
   files?: string[];
@@ -70,14 +70,17 @@ function testSingleFileHtmlPlugin(): Plugin {
   };
 }
 
-describe("washi-single-html agent skill", () => {
-  it("provides well-formed SKILL.md frontmatter, guardrails, packaging, and synced doc cross-links", () => {
-    expect(existsSync(skillPath), "skills/washi-single-html/SKILL.md must exist").toBe(true);
+describe("washi single-html reference guide", () => {
+  it("provides unified single-html reference guide, guardrails, packaging, and synced doc cross-links", () => {
+    expect(existsSync(skillPath), "skills/washi/references/single-html.md must exist").toBe(true);
+    expect(
+      existsSync(path.join(repoRoot, "skills/washi-single-html/SKILL.md")),
+      "standalone skills/washi-single-html/SKILL.md must be removed after unifying under skills/washi",
+    ).toBe(false);
     const skillText = readFileSync(skillPath, "utf8");
 
-    expect(skillText).toMatch(/^---\n[\s\S]*?\n---\n/);
-    expect(skillText).toMatch(/^name:\s*washi-single-html$/m);
-    expect(skillText).toMatch(/^description:\s*This skill should be used when /m);
+    expect(skillText).not.toMatch(/^---\n[\s\S]*?\n---\n/);
+    expect(skillText).toMatch(/^# WaSHI Single-File Offline HTML App Guide\b/m);
 
     // Core technical guardrails for offline file:// builds
     expect(skillText).toContain("vite-plugin-singlefile");
@@ -89,25 +92,27 @@ describe("washi-single-html agent skill", () => {
     expect(skillText).toContain("Z3");
     expect(skillText).toContain("SharedArrayBuffer");
 
-    // Package.json must ship the skill and NOT expose custom washi-pack CLI/exports
+    // Package.json must ship the unified skill + reference and NOT expose custom washi-pack CLI/exports
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as PackageJsonShape;
-    expect(pkg.files ?? []).toContain("skills/washi-single-html/SKILL.md");
+    expect(pkg.files ?? []).toContain("skills/washi/SKILL.md");
+    expect(pkg.files ?? []).toContain("skills/washi/references/single-html.md");
+    expect(pkg.files ?? []).not.toContain("skills/washi-single-html/SKILL.md");
     expect(pkg.bin?.["washi-pack"]).toBeUndefined();
     expect(pkg.exports?.["./single-html"]).toBeUndefined();
     expect(pkg.scripts?.["build:single-html"]).toBeUndefined();
 
-    // Synced docs and core skill cross-link the new skill
+    // Synced docs and core skill cross-link the unified reference guide
     const coreSkill = readFileSync(path.join(repoRoot, "skills/washi/SKILL.md"), "utf8");
     const aiAgents = readFileSync(path.join(repoRoot, "docs/getting-started/ai-agents.md"), "utf8");
     const runtimesEn = readFileSync(path.join(repoRoot, "docs/getting-started/runtimes.md"), "utf8");
     const runtimesJa = readFileSync(path.join(repoRoot, "docs/ja/getting-started/runtimes.md"), "utf8");
     const runtimesZh = readFileSync(path.join(repoRoot, "docs/zh/getting-started/runtimes.md"), "utf8");
 
-    expect(coreSkill).toContain("washi-single-html");
-    expect(aiAgents).toContain("washi-single-html");
-    expect(runtimesEn).toContain("washi-single-html");
-    expect(runtimesJa).toContain("washi-single-html");
-    expect(runtimesZh).toContain("washi-single-html");
+    expect(coreSkill).toContain("references/single-html.md");
+    expect(aiAgents).toContain("skills/washi/references/single-html.md");
+    expect(runtimesEn).toContain("skills/washi/references/single-html.md");
+    expect(runtimesJa).toContain("skills/washi/references/single-html.md");
+    expect(runtimesZh).toContain("skills/washi/references/single-html.md");
   });
 
   it("extracts valid TypeScript hydration helpers and builds a single-file offline HTML app with KaTeX and WaSHI", async () => {

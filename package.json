@@ -85,7 +85,7 @@
     "docs/solvers",
     "docs/examples",
     "skills/washi/SKILL.md",
-    "skills/washi-single-html/SKILL.md",
+    "skills/washi/references/single-html.md",
     "llms.txt",
     "llms-full.txt",
     "README.md",

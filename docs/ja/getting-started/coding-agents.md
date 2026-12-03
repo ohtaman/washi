@@ -29,8 +29,9 @@ npm install @ohtaman/washi
 | **Agent Skill** *(推奨)* | Claude Code、Cursor、Codex、Antigravity、Gemini CLI | `npx skills add ohtaman/washi` を実行 |
 | **IDE `@Docs` 登録** | Cursor、Windsurf | `https://washi.ohtaman.dev/llms.txt` または `https://washi.ohtaman.dev/llms-full.txt` を追加 |
 | **Context7 MCP** | MCP 対応エージェント | ライブラリ ID `/ohtaman/washi` を指定 |
+| **Web チャットのナレッジ登録** | Claude.ai（Projects）、ChatGPT（Custom GPTs）、Gemini（Gems） | `skills/washi/SKILL.md` を添付・登録（Gemini Canvas など一部 Web チャットは `llms.txt` を直接フェッチできないため） |
 
-Agent Skill を導入すると、エージェントのスキルディレクトリに `SKILL.md` が配置されます。これにより、ソルバー選定、`expr` を使ったモデリング、`m.toLpString()`・`m.verify()`・`m.check()` による検証手順がエージェントに共有されます。
+統合された `washi` Agent Skill を導入すると、エージェントのスキルディレクトリに `SKILL.md` と `references/single-html.md` が配置されます。これにより、ソルバー選定、`expr` を使ったモデリング、オフライン単一 HTML 化、`m.toLpString()`・`m.verify()`・`m.check()` による検証手順がエージェントに共有されます。
 
 ---
 
@@ -126,11 +127,31 @@ sum(w) == 1.0 とリージョン 0・1 の合計上限のもとで二乗誤差�
 
 ---
 
-## 4. アプリ化・配布用プロンプト（単一 HTML・デスクトップ・モバイル）
+## 4. アプリ化・配布用プロンプト（単一 HTML・共有・デスクトップ・モバイル）
 
-CLI スクリプトでの定式化と検証が完了したら、同じモデルを単一 HTML ツールやオフラインアプリへ展開できます。
+CLI スクリプトでの定式化と検証が完了したら—あるいは AI の HTML プレビュー上で直接—同じモデルを単一 HTML プレビュー、完全オフライン `.html`、またはデスクトップ・モバイルアプリへ展開できます。
 
-### サーバー不要の単一 `.html` ツール（ローカル `.html` のダブルクリック起動 / `file://`）
+### ホスト型 AI プレビュー＆即時 URL 共有（`*-inline.js`＋ESM）
+
+自己登録型のインライン WASM パック（`solvers/highs-inline.js`・`solvers/pumpkin-inline.js`）を **ESM（`<script type="module">`）** と `{ useWorker: false, timeLimit: 5 }` で組み合わせると、**Claude.ai Artifacts**、**ChatGPT / Codex インライン可視化**、**Gemini Canvas**、**Google Sites** のすべてで `.wasm` の `fetch()` 制限（`connect-src 'none'`）と Web Worker 制限（`worker-src`）の両方を回避して動作します：
+
+```text
+@ohtaman/washi を ESM（<script type="module">）とインライン WASM パックで読み込み、ホスト型 AI サンドボックス内で .wasm の fetch() を一切行わずに動く単一 HTML の最適化アプリを作成してください。
+- "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js" から Model, expr, maximize を import する。
+- 求解前に副作用インポート "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" と "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js" を読み込む。
+- m.solve(...) と m.check(...) には { useWorker: false, timeLimit: 5 } を渡し、実行可能解は必ず m.verify() で検証する。
+- スライダー・入力欄・最適結果表示、および実行不能時に await m.check({ solver: "pumpkin", useWorker: false }) で矛盾原因を表示する UI を付ける。
+```
+
+**環境別の共有手順（実機確認済み）**:
+- **Claude.ai Artifacts**: 編集画面と **Publish / Share** 公開リンクの両方で動作確認済み（`*-inline.js`＋`{ useWorker: false }` 必須）。公開 URL をそのまま共有するか、`.html` をダウンロードして配布します。
+- **Gemini Canvas**: `useWorker: false` と既定の `useWorker: true` の両方で動作確認済み。ワンクリックで **Google Sites** に登録して公開 URL をそのまま共有するか、HTML コードをコピーして配布します。
+- **ChatGPT・Codex**: インライン可視化で動作確認済み（`*-inline.js`＋`{ useWorker: false }` 必須。動的注入時の競合を避けるため通常 `<script>` より ESM `<script type="module">` を推奨）。生成された `.html` を保存・コピーしてファイル配布または静的ホスティングへ公開します。
+- **Antigravity**: 内蔵の HTML アーティファクトプレビューは CSP に `'wasm-unsafe-eval'` がなく WebAssembly をコンパイルできません。ローカルサーバー＋内蔵ブラウザで確認するか、書き出した `.html` を Chrome / Safari で開いて共有します。
+
+### サーバー不要の単一 `.html` ツール（`file://` ダブルクリック・完全オフライン対応）
+
+ネット接続前提で手軽にダブルクリック起動（`file://`）できる軽量 CDN 版を作る場合：
 
 ```text
 この @ohtaman/washi の最適化モデルを、HTML・CSS・JavaScript を 1 ファイルにまとめたスタンドアロンの .html ツールにして、チームメンバーがローカルの .html ファイルをダブルクリックする（file://）だけで開けるようにしてください。
@@ -139,7 +160,19 @@ CLI スクリプトでの定式化と検証が完了したら、同じモデル�
 - 解が得られた場合は必ず m.verify() で検証すること。
 ```
 
-**`file://` 実行時の要点**: HTTPS CDN から読み込む `washi.min.js` は `file://` でそのまま動作し、`window.origin === "null"` の不透明オリジンでは HiGHS・Pumpkin が自動的にメインスレッドで実行されます。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
+React・Chart.js・KaTeX などのサードパーティ npm ライブラリも含めて **外部通信ゼロの完全オフライン単一 `.html`** にまとめ、メールや Slack でそのまま配布したい場合：
+
+```text
+skills/washi/references/single-html.md（または node_modules/@ohtaman/washi/skills/washi/references/single-html.md）を読み、Vite + vite-plugin-singlefile + gzip 圧縮 WASM を使って外部通信ゼロの単一 dist/index.html としてビルドしてください。
+- 必要なソルバー（HiGHS / Pumpkin）のみ同梱し、{ useWorker: false, timeLimit: 5 } を指定して m.verify().valid === true を検証すること。
+- ヘッドレス Chromium で dist/index.html を file:// から開き、外部 HTTP リクエスト 0 件・コンソールエラー 0 件で求解できることを確認すること。
+```
+
+**`file://` と `useWorker` の要点**: HTTPS CDN から読み込む `washi.min.js` は `file://` でそのまま動作し、`window.origin === "null"` の不透明オリジンでは HiGHS・Pumpkin が自動的にメインスレッドで実行されます。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
+
+> [!TIP]
+> **既定の `useWorker: true` と `{ useWorker: false }` の使い分け**:
+> 通常の `http(s):` Web アプリ・Gemini Canvas・Google Sites では、UI フリーズを防ぎ `AbortSignal` 即時キャンセルや `onProgress` リアルタイム描画・クラッシュ隔離が効く **既定の `useWorker: true`** を使ってください。`{ useWorker: false }`（あわせて `timeLimit` 指定推奨）は、Worker が禁止されたサンドボックス（Claude Artifacts、ChatGPT/Codex インライン可視化）やオフライン `file://` 構成専用です。
 
 ### オフラインのデスクトップ・モバイルアプリ（Vite + Tauri / Capacitor / PWA）
 

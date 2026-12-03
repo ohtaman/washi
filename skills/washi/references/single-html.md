@@ -1,15 +1,10 @@
----
-name: washi-single-html
-description: This skill should be used when building a single-file, offline-ready HTML web application using @ohtaman/washi (alongside arbitrary third-party npm packages such as React, Chart.js, KaTeX, or Tailwind) that opens directly via file:// with zero network requests and zero extra assets.
----
-
-# WaSHI Single-File Offline HTML App Skill
+# WaSHI Single-File Offline HTML App Guide
 
 Build self-contained, single-file `index.html` applications that bundle `@ohtaman/washi` (HiGHS and Pumpkin WASM solvers) together with any third-party npm UI, charting, or math libraries so end users can double-click the file (`file://`) offline with zero local servers, zero external CDN requests, and zero extra asset files.
 
 ## Architecture Overview
 
-> **When to use `washi-single-html` vs. `*-inline.js`**: Use **`washi-single-html`** when Vite-bundling a zero-network, double-clickable offline `file://` HTML app with gzipped WASM and third-party npm UI libraries (`react`, `katex`, `chart.js`, `tailwindcss`). For zero-build HTML snippets hosted inside CSP-restricted sandboxes (`connect-src 'none'`, such as ChatGPT HTML previews or published Claude.ai artifacts), use WaSHI's CDN `solvers/highs-inline.js` / `solvers/pumpkin-inline.js` packs instead (see `skills/washi/SKILL.md`).
+> **When to use this offline Vite guide vs. `*-inline.js`**: Use **`references/single-html.md`** when Vite-bundling a zero-network, double-clickable offline `file://` HTML app with gzipped WASM and third-party npm UI libraries (`react`, `katex`, `chart.js`, `tailwindcss`). For zero-build HTML snippets hosted inside CSP-restricted AI sandboxes (`connect-src 'none'`, such as Claude.ai Artifacts, ChatGPT/Codex inline visualizations, or Gemini Canvas / Google Sites), use WaSHI's CDN `solvers/highs-inline.js` / `solvers/pumpkin-inline.js` packs with ESM `<script type="module">` instead (see [`../SKILL.md`](../SKILL.md)). Note that embedded previews whose CSP omits `'wasm-unsafe-eval'` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; open the exported `dist/index.html` directly in Chrome/Safari or via a local server.
 
 A standard `vite-plugin-singlefile` build already inlines JS modules, CSS, web fonts, and images from any npm dependency (`react`, `katex`, `chart.js`, `tailwindcss`, etc.) into one HTML file. WaSHI adds three extra single-file constraints that standard plugins do not handle alone:
 
@@ -293,7 +288,7 @@ export function hydrateOfflineWashiSolvers(
 
 ## Step 4: Model, Solve with `{ useWorker: false }`, and Verify
 
-Always call `await hydrateOfflineWashiSolvers(...)` once before solving, pass `{ useWorker: false }` in every `solve()` / `check()` call, and assert `m.verify().valid` (never hardcode solver answers in UI state):
+Always call `await hydrateOfflineWashiSolvers(...)` once before solving, pass `{ useWorker: false }` in every `solve()` / `check()` call, and assert `m.verify().valid` (never hardcode solver answers in UI state). Because `{ useWorker: false }` runs on the browser main thread, set a sensible `timeLimit` (e.g. `{ useWorker: false, timeLimit: 5 }`) for non-trivial MIP/CP models so the UI does not appear frozen and always yields a frame before displaying loading indicators:
 
 ```ts
 import katex from "katex";

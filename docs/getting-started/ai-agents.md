@@ -78,13 +78,14 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 
 #### Fetch-Free Loading in CSP-Restricted Pages (Inline WASM)
 
-- **When `fetch()` is blocked (`connect-src 'none'`)**: Hosted single-file HTML environments (such as published Claude.ai artifacts or restricted HTML previews) may permit CDN scripts (`script-src`) while blocking `fetch()` via `connect-src`. Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`), then solve using the ordinary modeling API with zero base64 or binary-setter boilerplate.
-- **Dual ESM & Classic `<script>` support**: Each `*-inline.js` file has no `import`/`export` statements, so the exact same file works via ESM `import` and classic `<script src="...">`. Default loaders (`washi.js`, `washi.min.js`, `dist/lib/*`) never reference `*-inline.js`, so ordinary bundler and Node.js users pay zero extra bundle size.
+- **When `fetch()` is blocked (`connect-src 'none'`)**: Hosted AI sandboxes—including **Claude.ai Artifacts** (edit and published links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow CDN scripts (`script-src`) while blocking `fetch()` via `connect-src` and blocking Web Workers via `worker-src`. Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—zero base64 or binary-setter boilerplate is required.
+- **Dual ESM & Classic `<script>` support (prefer ESM)**: Each `*-inline.js` file has no `import`/`export` statements, so the exact same file works via ESM `import` and classic `<script src="...">`, and default loaders (`washi.js`, `washi.min.js`, `dist/lib/*`) never reference it. Prefer **ESM (`<script type="module">`)** in dynamically injected sandboxes (such as ChatGPT inline visualizations), where classic `<script src>` tags can race with inline scripts on cold loads.
 - **Initialization semantics**: Load the inline pack **before** the first solver initialization (`solve()`, `check()`, or `warmup*()`). Before first initialization, load order between core (`washi.js` / `washi.min.js`) and `*-inline.js` does not matter. Once a solver's default WASM source is selected on first initialization, WaSHI latches it and does not switch on late pack loads (keeping main-thread and Worker behavior consistent). Explicit `set*WasmUrl()` / `{ wasmUrl }` still override the embedded pack when provided.
-- **Worker behavior**: Under `useWorker: true`, WaSHI sends the embedded bytes once to the Worker via `postMessage` so Worker startup does not call `fetch()`. If `worker-src` disallows Workers or `blob:` URLs, pass `{ useWorker: false }` (runs on the main thread with zero external `.wasm` fetches, zero `blob:` URLs, and zero Workers).
+- **Worker behavior & `useWorker: false` trade-offs**: WaSHI keeps `useWorker: true` as the default on `http(s):` origins (including regular web apps, Gemini Canvas, and Google Sites, where `*-inline.js` transfers embedded bytes via `postMessage` without calling `fetch()`). In Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations, or `file://`), pass `{ useWorker: false }` along with a `timeLimit` (main-thread execution blocks UI rendering, prevents immediate mid-solve `AbortSignal` interruption and live `onProgress` repaints, and lacks Worker crash isolation). Embedded previews whose CSP omits `'wasm-unsafe-eval'` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; open exported HTML in Chrome/Safari or via a local server.
 
 ```html
-<!-- ESM (e.g. Claude.ai artifacts) -->
+<!-- Recommended: ESM (<script type="module">) + { useWorker: false } -->
+<!-- Works across Claude Artifacts, ChatGPT/Codex inline visualizations, Gemini Canvas, Google Sites & file:// -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
   import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
@@ -94,10 +95,10 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
   const x = m.integer("x", { lb: 0 });
   m.objective(maximize(x));
   m.constraint(expr`${x} <= 10`, "cap");
-  await m.solve(); // Pass { useWorker: false } if Workers or blob: URLs are blocked
+  await m.solve({ useWorker: false, timeLimit: 5 }); // Omit useWorker: false where Workers are allowed (e.g. Gemini Canvas, self-hosted)
 </script>
 
-<!-- Classic <script> (restricted HTML previews without ESM or Workers) -->
+<!-- Classic <script> fallback (prefer ESM above in dynamically injected sandboxes) -->
 <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
 <script>
@@ -107,12 +108,12 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
     const x = m.integer("x", { lb: 0 });
     m.objective(maximize(x));
     m.constraint(expr`${x} <= 10`, "cap");
-    await m.solve({ useWorker: false });
+    await m.solve({ useWorker: false, timeLimit: 5 });
   })();
 </script>
 ```
 
-> **Single-file offline HTML (`file://` with npm packages)**: Use the CDN `*-inline.js` packs above for zero-build hosted CSP sandboxes (`connect-src 'none'`, such as published Claude.ai artifacts or restricted HTML previews). When building a zero-network, double-clickable offline `file://` HTML app that bundles `@ohtaman/washi` (HiGHS / Pumpkin) together with third-party npm packages (React, KaTeX, Chart.js, Tailwind) via Vite + `vite-plugin-singlefile` and gzipped WASM, follow the **`washi-single-html`** skill (`skills/washi-single-html/SKILL.md`).
+> **Single-file offline HTML (`file://` with npm packages)**: Use the CDN `*-inline.js` packs above for zero-build hosted CSP sandboxes (`connect-src 'none'`). When building a zero-network, double-clickable offline `file://` HTML app that bundles `@ohtaman/washi` (HiGHS / Pumpkin) together with third-party npm packages (React, KaTeX, Chart.js, Tailwind) via Vite + `vite-plugin-singlefile` and gzipped WASM, follow [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) (included inside the unified `washi` skill at `node_modules/@ohtaman/washi/skills/washi/references/single-html.md`).
 
 #### Browser Security & Cross-Origin Isolation
 
