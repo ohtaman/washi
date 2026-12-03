@@ -4,7 +4,7 @@ WaSHI は WebAssembly ソルバーを同梱しており、JavaScript / TypeScrip
 
 | 対象環境 | エントリーポイント | Worker・ヘッダーの要点 |
 | --- | --- | --- |
-| **Node.js（v18+）・Bun・Deno** | `@ohtaman/washi`（Deno は `npm:@ohtaman/washi`） | パッケージ内の `.wasm` を直接読み込みます。HTTP ヘッダー不要。 |
+| **Node.js・Bun・Deno** | `@ohtaman/washi`（Deno は `npm:@ohtaman/washi`） | パッケージ内の `.wasm` を直接読み込みます。HTTP ヘッダー不要。 |
 | **Vite・Next.js・Webpack・Rollup** | `@ohtaman/washi` | HiGHS と Pumpkin はデフォルトで Web Worker 内で実行されます。 |
 | **Tauri・Capacitor・PWA** | `@ohtaman/washi`（標準の Vite ビルド） | オフライン動作。Content Security Policy（`CSP`）で `script-src` に `'wasm-unsafe-eval'`、`worker-src 'self' blob:`（または `{ useWorker: false }`）を指定します。 |
 | **ブラウザ ESM（`<script type="module">`）** | `dist/browser/washi.js` | セルフホスト時は `dist/browser/` 配下のファイル一式をそのまま配置します。 |
@@ -16,7 +16,7 @@ WaSHI は WebAssembly ソルバーを同梱しており、JavaScript / TypeScrip
 
 ### Node.js
 
-WaSHI は Node.js 18+ の標準 ECMAScript Modules（`ESM`）に対応しています。同梱されている HiGHS（デフォルト）と Pumpkin（`{ solver: "pumpkin" }`）の WebAssembly バイナリは、追加インポートなしでパッケージ内（`solvers/` 配下）から直接読み込まれます：
+WaSHI は Node.js の標準 ECMAScript Modules（`ESM`）に対応しています。同梱されている HiGHS（デフォルト）と Pumpkin（`{ solver: "pumpkin" }`）の WebAssembly バイナリは、追加インポートなしでパッケージ内（`solvers/` 配下）から直接読み込まれます：
 
 ```typescript
 import { Model, expr, maximize } from "@ohtaman/washi";
