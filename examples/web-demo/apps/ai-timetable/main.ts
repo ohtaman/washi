@@ -64,7 +64,6 @@ import {
   isRoomCompatibleWithCourse,
   solveTimetableWithWashi,
 } from "./solver";
-import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker";
 import {
   applyTimetableChatOperationsToState,
   createTimetableGeminiNanoManager,
@@ -3096,7 +3095,7 @@ export async function triggerSolve(
   try {
     outcome = await solveTimetableWithWashi(appState, {
       signal: abortCtrl.signal,
-      useWorker: isBrowserWebWorkerAvailable(),
+      useWorker: true,
       referenceTimetable: currentTimetable,
       movedSession: solveOptions?.movedSession,
     });
@@ -3959,7 +3958,7 @@ async function handleChatSubmit(userMessage: string): Promise<void> {
 /** Runs a HiGHS feasibility check against the current state and updates workspace notices. */
 export async function runFeasibilityCheck(): Promise<void> {
   const diag = await diagnoseTimetableWithHiGHS(appState, {
-    useWorker: isBrowserWebWorkerAvailable(),
+    useWorker: true,
   });
   if (diag.status === "Sat") {
     showWorkspaceNotice(

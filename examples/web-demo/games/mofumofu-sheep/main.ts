@@ -66,8 +66,6 @@ import {
   type StagePuzzle,
 } from "./types.js";
 
-import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.js";
-
 // Ensure HiGHS WASM resolves cleanly in local dev, preview, and GitHub Pages (/washi/games/mofumofu-sheep/)
 if (typeof window !== "undefined") {
   let wasmUrl: string;
@@ -987,7 +985,7 @@ async function handleHint(): Promise<void> {
       currentStage,
       currentFences,
       cachedOptimal,
-      { useWorker: isBrowserWebWorkerAvailable() }
+      { useWorker: true }
     );
     if (myToken !== solveToken || currentFences !== fencesSnapshot) return;
     activeHint = diagnosis;
@@ -1046,7 +1044,7 @@ async function loadStage(
 
   try {
     const solved = await solveOptimalPasture(stage, [], {
-      useWorker: isBrowserWebWorkerAvailable(),
+      useWorker: true,
     });
     if (myToken !== solveToken) return;
     const verifiedOpt = selectVerifiedOptimal(solved);
@@ -1074,7 +1072,7 @@ export async function loadStageByNumber(stageNumber: number): Promise<void> {
   const promise = (async () => {
     try {
       const { stage, precomputedOptimal } = await getStageByNumber(targetNum, {
-        useWorker: isBrowserWebWorkerAvailable(),
+        useWorker: true,
       });
       if (myToken !== solveToken) return;
       await loadStage(stage, precomputedOptimal, myToken);

@@ -55,7 +55,6 @@ async function runHeroCode() {
   try {
     const rawCode = buildHeroSnippetCode(localeKey.value);
     const res = await runWashiSnippet(rawCode, {
-      defaultUseWorker: true,
       onPhase: (phase) => {
         runPhase.value = phase;
       },

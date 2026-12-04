@@ -38,7 +38,6 @@ import {
   type TrajectoryTurnRecord,
   type WashiSolveOutcome,
 } from "./types.js";
-import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.js";
 import {
   getLocalizedNurseName,
   getLocalizedShiftMeta,
@@ -2941,7 +2940,7 @@ async function runWashiOptimization(): Promise<WashiSolveOutcome | null> {
         const outcome = await solveNurseScheduleWithWashi(appState, {
           signal,
           timeLimit: 2.5,
-          useWorker: isBrowserWebWorkerAvailable(),
+          useWorker: true,
           referenceSchedule: currentSchedule,
         });
 
@@ -3023,7 +3022,7 @@ async function runExplicitConflictDiagnosis(): Promise<WashiSolveOutcome | null>
   try {
     const t0 = performance.now();
     const diag = await diagnoseNurseScheduleWithHiGHS(appState, {
-      useWorker: isBrowserWebWorkerAvailable(),
+      useWorker: true,
     });
     const diagTimeMs = Math.max(1, Math.round(performance.now() - t0));
     const diagOutcome = buildDiagnosticCheckOutcome({

@@ -10,7 +10,6 @@ import {
   setPumpkinWasmUrl,
 } from "../../../../../src/modeler/solvers/pumpkin.js";
 import { GLPKSolver, registerGLPKSolver } from "../../../../../src/modeler/solvers/glpk.js";
-import { resolveSolverAndOptionsWithWorkerDefault } from "../../../../../src/modeler/solvers/browser-worker.js";
 import {
   Z3Solver,
   registerZ3Solver,
@@ -175,16 +174,10 @@ function formatLogArg(arg: unknown): string {
  * Compile and run the user's TypeScript/JavaScript `solve(input)` implementation
  * against every test case input using WaSHI's live WebAssembly solvers.
  */
-export interface RunWashiExerciseOptions {
-  defaultUseWorker?: boolean;
-}
-
 export async function runWashiExerciseCode(
   rawCode: string,
-  inputs: unknown[],
-  options: RunWashiExerciseOptions = {}
+  inputs: unknown[]
 ): Promise<WashiExerciseRunResult> {
-  const defaultUseWorker = options.defaultUseWorker ?? false;
   configureWashiExerciseWasmUrls();
 
   const logs: string[] = [];
@@ -208,34 +201,6 @@ export async function runWashiExerciseCode(
         verifiedWithValues.add(this);
       }
       return super.verify(options);
-    }
-
-    override async solve(
-      solverOrOptions?: Parameters<Modeler.Model["solve"]>[0],
-      solveOptions?: Parameters<Modeler.Model["solve"]>[1]
-    ) {
-      const { activeSolver, activeOptions } = resolveSolverAndOptionsWithWorkerDefault(
-        this.solver,
-        Modeler.getSolver,
-        solverOrOptions,
-        solveOptions,
-        defaultUseWorker
-      );
-      return super.solve(activeSolver, activeOptions);
-    }
-
-    override async check(
-      solverOrOptions?: Parameters<Modeler.Model["check"]>[0],
-      checkOptions?: Parameters<Modeler.Model["check"]>[1]
-    ) {
-      const { activeSolver, activeOptions } = resolveSolverAndOptionsWithWorkerDefault(
-        this.solver,
-        Modeler.getSolver,
-        solverOrOptions,
-        checkOptions,
-        defaultUseWorker
-      );
-      return super.check(activeSolver, activeOptions);
     }
   }
 

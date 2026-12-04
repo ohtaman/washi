@@ -86,8 +86,6 @@ import {
   type StageScenario,
 } from "./types.js";
 
-import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.js";
-
 // Ensure HiGHS WASM resolves cleanly in local dev, preview, and GitHub Pages (/washi/games/demon-castle-shift/)
 if (typeof window !== "undefined") {
   let wasmUrl: string;
@@ -692,7 +690,7 @@ export async function loadCampaignStage(stageIndex: number, openBriefing = true)
     const { stage, optimalResult } = await generateVerifiedStageWithHighs(
       (attempt) => getCampaignStageScenario(clampedIdx, attempt),
       8,
-      { useWorker: isBrowserWebWorkerAvailable() }
+      { useWorker: true }
     );
     if (loadGen !== stageLoadGeneration) return;
     await loadStage(stage, clampedIdx, openBriefing, optimalResult, loadGen);
@@ -706,7 +704,7 @@ export async function loadEndlessStage(weekNumber: number, openBriefing = true):
   const { stage, optimalResult } = await generateVerifiedStageWithHighs(
     (attempt) => getEndlessStageScenario(weekNumber, attempt),
     8,
-    { useWorker: isBrowserWebWorkerAvailable() }
+    { useWorker: true }
   );
   if (loadGen !== stageLoadGeneration) return;
   await loadStage(stage, -1, openBriefing, optimalResult, loadGen);
@@ -753,7 +751,7 @@ async function loadStage(
 
   if (!cachedOptimalResult) {
     try {
-      const res = await solveOptimalSchedule(stage, { useWorker: isBrowserWebWorkerAvailable() });
+      const res = await solveOptimalSchedule(stage, { useWorker: true });
       if (loadGen === stageLoadGeneration && currentStage.id === stage.id) {
         cachedOptimalResult = res;
         if (hasDom) {
@@ -1812,7 +1810,7 @@ async function giveOneCellHint(): Promise<void> {
   hintsUsedThisStage++;
   if (!cachedOptimalResult) {
     const solved = await solveOptimalSchedule(currentStage, {
-      useWorker: isBrowserWebWorkerAvailable(),
+      useWorker: true,
     });
     if (activeGen !== stageLoadGeneration || currentStage.id !== activeStageId) return;
     cachedOptimalResult = solved;
@@ -2195,7 +2193,7 @@ async function openDispatchResultDialog(): Promise<void> {
   const activeStageId = currentStage.id;
   if (!cachedOptimalResult) {
     const solved = await solveOptimalSchedule(currentStage, {
-      useWorker: isBrowserWebWorkerAvailable(),
+      useWorker: true,
     });
     if (activeGen !== stageLoadGeneration || currentStage.id !== activeStageId) return;
     cachedOptimalResult = solved;
