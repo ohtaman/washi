@@ -104,11 +104,16 @@ export interface SolveOptions {
   absoluteGap?: number;
   wasmUrl?: string;
   /**
+   * Run HiGHS or Pumpkin inside a browser Web Worker to keep the UI responsive (default: `false`,
+   * running on the calling thread). Heavy MIP/CP models block the browser UI thread unless `{ useWorker: true }` is passed.
+   */
+  useWorker?: boolean;
+  /**
    * AbortSignal to cancel a solve:
    * - Pre-solve cancellation (`signal.aborted` before execution starts) is supported by all solvers.
-   * - Preemptive mid-solve cancellation is supported in browser HiGHS and Pumpkin via Web Worker
-   *   termination (and cancels queued Worker requests before they are dispatched).
-   * - Main-thread (Node.js) HiGHS and Pumpkin support cooperative mid-solve cancellation (`abort()`
+   * - Preemptive mid-solve cancellation is supported in browser HiGHS and Pumpkin when `{ useWorker: true }`
+   *   via Web Worker termination (and cancels queued Worker requests before they are dispatched).
+   * - Calling-thread (`useWorker: false`, default) HiGHS and Pumpkin support cooperative mid-solve cancellation (`abort()`
    *   triggered synchronously inside an `onProgress` callback for HiGHS; `should_abort` solver
    *   interrupt checkpoints for Pumpkin).
    * - Single-threaded WASM solvers without interrupt hooks (GLPK, Z3) check `signal` before execution starts.

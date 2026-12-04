@@ -60,7 +60,7 @@ const status = await m.solve({
 | `presolve` | `"on"` \| `"off"` \| `"choose"` | `"choose"` | Controls solver presolve reduction prior to optimization. |
 | `relax` | `boolean` | `false` | Solves the continuous LP relaxation (equivalent to `m.relax()`); supported on HiGHS and GLPK. |
 | `outputFlag` / `verbose` | `boolean` | `false` | Emits internal solver logs (`outputFlag` for HiGHS, `verbose` for GLPK). |
-| `useWorker` | `boolean` | `true` (browser) / `false` (Node.js) | Runs HiGHS and Pumpkin in a browser Web Worker. Set `false` for main-thread browser runs; omit or set `false` in Node.js (explicit `true` fails). |
+| `useWorker` | `boolean` | `false` | Runs HiGHS and Pumpkin in a browser Web Worker when `true`. Omit or set `false` for calling-thread execution; `true` throws in Node.js or when browser Web Workers are unavailable. |
 | `wasmUrl` | `string` | Auto-resolved | Custom URL to load `highs.wasm` or `pumpkin.wasm` in browser deployments. |
 | `signal` | `AbortSignal` | `undefined` | Cancellation signal (`AbortController.signal`); see cancellation limitations below. |
 | `onProgress` | `(e: SolveProgressEvent) => void` | `undefined` | Callback receiving live solver progress snapshots. |
@@ -159,8 +159,8 @@ console.log("Has incumbent:", m.hasPrimalSolution); // true if an incumbent was 
 
 > [!NOTE]
 > **`AbortSignal` Behavior Across Backends**:
-> - **Asynchronous preemptive cancellation**: On HiGHS and Pumpkin inside a browser Web Worker (`useWorker: true`), aborting terminates the worker immediately.
-> - **Cooperative mid-solve cancellation**: On HiGHS and Pumpkin in Node.js or on the browser main thread (`useWorker: false`), aborting inside `onProgress` (and during Pumpkin search checkpoints) stops the active solve cleanly.
+> - **Asynchronous preemptive cancellation**: On HiGHS and Pumpkin with browser Web Workers (`useWorker: true`), aborting terminates the worker immediately.
+> - **Cooperative mid-solve cancellation**: By default (`useWorker: false`, Node.js or browser calling thread), aborting inside `onProgress` (and during Pumpkin search checkpoints) stops the active solve cleanly.
 > - **Pre-solve cancellation only**: On GLPK and Z3, `AbortSignal` is checked only before starting a solve.
 
 ### `SolveProgressEvent` Fields

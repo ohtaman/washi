@@ -131,30 +131,6 @@ export function isPumpkinRuntimeCached(overrideWasmUrl?: string | null): boolean
   return target !== null && readyRuntimeKeys.has(target.key);
 }
 
-/**
- * Determines whether Pumpkin should default to running in a browser Web Worker.
- */
-export function shouldUseWorker(): boolean {
-  if (typeof Worker === "undefined" || typeof window === "undefined") {
-    return false;
-  }
-  // Node/test Worker polyfills often attach Node-specific prototype methods like `unref`
-  if (typeof (Worker.prototype as { unref?: unknown }).unref === "function") {
-    return false;
-  }
-  const effectiveOrigin =
-    typeof window.origin === "string"
-      ? window.origin
-      : (() => {
-          try {
-            return window.location?.origin;
-          } catch {
-            return undefined;
-          }
-        })();
-  return Boolean(effectiveOrigin && effectiveOrigin !== "null" && !effectiveOrigin.startsWith("file:"));
-}
-
 async function fetchValidatedWasmBytes(url: string): Promise<Uint8Array> {
   if (typeof fetch !== "function") {
     throw new Error(

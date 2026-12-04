@@ -150,9 +150,7 @@ if (model.hasPrimalSolution) {
 
 ## 浏览器中的 Web Worker 与 WASM 配置
 
-在浏览器中，WaSHI 默认在专用 Web Worker 中执行 HiGHS。这样可以保持页面渲染流畅，并使 `onProgress` 和 `AbortSignal` 能够及时响应。
-
-如果需要在主线程运行，或从自定义路径托管 `highs.wasm`，请使用 `useWorker`、`setHighsWasmUrl` 或 `wasmUrl`：
+在浏览器与 Node.js 中，HiGHS 默认均在调用线程运行（`useWorker: false`），因此在严格 CSP（`worker-src 'none'`）、`file://` 或无源沙箱 iframe 中无需配置即可使用。如需为交互式 UI 或长时间求解启用专用浏览器 Web Worker（避免阻塞界面渲染并启用抢占式 `AbortSignal` 立即终止），或从自定义路径托管 `highs.wasm`，可配置 `useWorker`、`setHighsWasmUrl` 或 `wasmUrl`：
 
 ```typescript
 import { Model, expr, maximize } from "@ohtaman/washi";
@@ -165,18 +163,18 @@ const model = new Model({ solver: "highs" });
 const x = model.continuous("x", { lb: 0, ub: 10 });
 model.objective(maximize(expr`${x}`));
 
-// 方式 1：按单次 solve 调用关闭 Worker 或覆盖 wasmUrl
-await model.solve({ useWorker: false, wasmUrl: "/assets/wasm/highs.wasm" });
+// 方式 1：按单次 solve 调用启用 Worker 或覆盖 wasmUrl
+await model.solve({ useWorker: true, wasmUrl: "/assets/wasm/highs.wasm" });
 
 // 方式 2：在 HighsSolver 实例上配置默认选项
-const syncModel = new Model({
-  solver: new HighsSolver({ useWorker: false }),
+const workerModel = new Model({
+  solver: new HighsSolver({ useWorker: true }),
 });
 ```
 
 如果 `highs.wasm` 加载失败或返回了 HTML 错误页，WaSHI 会直接抛出包含请求地址的异常，不会静默回退到外部 CDN。
 
-在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，可在首次调用 `solve()` 或 `warmupHighs()` 之前加载自注册内联 WASM 包（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`，同时支持 ESM `import` 与传统 `<script>` 标签），从而在主线程和 Web Worker 模式下均无需 `fetch()` 即可运行（若禁用 Worker 或 `blob:`，请传入 `{ useWorker: false }`）。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
+在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，只需在首次调用 `solve()` 或 `warmupHighs()` 之前加载自注册内联 WASM 包（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`，同时支持 ESM `import` 与传统 `<script>` 标签），默认的调用线程模式（`useWorker: false`）即可在无需 `fetch()` 与 `worker-src blob:` 的情况下运行（若策略允许 `worker-src blob:`，传入 `{ useWorker: true }` 同样无需 `fetch()`）。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
 
 ---
 

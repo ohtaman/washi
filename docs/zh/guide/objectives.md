@@ -60,7 +60,7 @@ const status = await m.solve({
 | `presolve` | `"on"` \| `"off"` \| `"choose"` | `"choose"` | 控制优化前的求解器预处理（Presolve）化简策略。 |
 | `relax` | `boolean` | `false` | 将整数和二元变量松弛为连续变量并求解 LP 松弛（等同于 `m.relax()`）；支持 HiGHS 与 GLPK。 |
 | `outputFlag` / `verbose` | `boolean` | `false` | 输出求解器内部迭代日志（HiGHS 使用 `outputFlag`，GLPK 使用 `verbose`）。 |
-| `useWorker` | `boolean` | `true`（浏览器）/ `false`（Node.js） | 在浏览器中于 Web Worker 内运行 HiGHS 与 Pumpkin。主线程运行请设为 `false`；在 Node.js 中请省略或设为 `false`（显式传 `true` 会报错）。 |
+| `useWorker` | `boolean` | `false` | 设为 `true` 时在浏览器 Web Worker 内运行 HiGHS 与 Pumpkin。默认（`false`）在调用线程执行；在 Node.js 或不支持 Web Worker 的环境中传入 `true` 会报错。 |
 | `wasmUrl` | `string` | 自动解析 | 浏览器部署时加载 `highs.wasm` 或 `pumpkin.wasm` 的自定义 URL。 |
 | `signal` | `AbortSignal` | `undefined` | 取消信号（`AbortController.signal`）；具体限制见下文。 |
 | `onProgress` | `(e: SolveProgressEvent) => void` | `undefined` | 接收实时求解进度快照的回调函数。 |
@@ -159,8 +159,8 @@ console.log("Has incumbent:", m.hasPrimalSolution); // 若存在可用可行解�
 
 > [!NOTE]
 > **各求解器后端的 `AbortSignal` 行为**：
-> - **异步抢占式取消**：在浏览器 Web Worker（`useWorker: true`）中运行 HiGHS 或 Pumpkin 时，触发取消会立即终止 Worker。
-> - **协作式中途取消**：在 Node.js 或浏览器主线程（`useWorker: false`）中，HiGHS 可通过在 `onProgress` 回调中调用 `abort()`、Pumpkin 可在搜索检查点及 `onProgress` 中协作中断当前求解。
+> - **异步抢占式取消**：在浏览器中显式启用 Web Worker（`useWorker: true`）运行 HiGHS 或 Pumpkin 时，触发取消会立即终止 Worker。
+> - **协作式中途取消**：在默认的调用线程模式（`useWorker: false`，包括 Node.js 与浏览器主线程）下，HiGHS 可通过在 `onProgress` 回调中调用 `abort()`、Pumpkin 可在搜索检查点及 `onProgress` 中协作中断当前求解。
 > - **仅求解前检查**：在 GLPK 与 Z3 中，`AbortSignal` 仅在求解开始前检查。
 
 ### `SolveProgressEvent` 字段说明

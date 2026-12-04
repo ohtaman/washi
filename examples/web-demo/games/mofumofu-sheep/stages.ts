@@ -461,7 +461,8 @@ function getCandidateWolfSpawnSlots(rows: number, cols: number): WolfSpawnSlot[]
  * 3. With `maxFences`, HiGHS finds a proven Optimal solution and sets `targetScore = optimalScore`.
  */
 export async function generateVerifiedPastureStage(
-  stageNumberOrSeed = CAMPAIGN_STAGES.length + 1
+  stageNumberOrSeed = CAMPAIGN_STAGES.length + 1,
+  options?: { useWorker?: boolean }
 ): Promise<StagePuzzle> {
   const stageNumber = Math.max(CAMPAIGN_STAGES.length + 1, Math.floor(stageNumberOrSeed));
   const cached = generatedStageCache.get(stageNumber);
@@ -593,7 +594,7 @@ export async function generateVerifiedPastureStage(
       if (emptyEval.isSafe) continue;
       if (emptyEval.pastureTileCount < 14) continue;
 
-      const solved = await solveOptimalPasture(candidate);
+      const solved = await solveOptimalPasture(candidate, [], options);
       const minRequiredFences = Math.max(3, Math.min(5, spec.maxFences - 2));
       if (
         solved.status === "Optimal" &&
@@ -624,13 +625,14 @@ export async function generateVerifiedPastureStage(
 }
 
 export async function getStageByNumber(
-  stageNumber: number
+  stageNumber: number,
+  options?: { useWorker?: boolean }
 ): Promise<{ stage: StagePuzzle; precomputedOptimal: OptimalPastureResult | null }> {
   const num = Math.max(1, Math.floor(stageNumber));
   if (num <= CAMPAIGN_STAGES.length) {
     return { stage: CAMPAIGN_STAGES[num - 1], precomputedOptimal: null };
   }
-  const stage = await generateVerifiedPastureStage(num);
+  const stage = await generateVerifiedPastureStage(num, options);
   const cached = generatedStageCache.get(num);
   return { stage, precomputedOptimal: cached?.optimal ?? null };
 }

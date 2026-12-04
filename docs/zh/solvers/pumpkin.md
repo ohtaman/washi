@@ -139,9 +139,9 @@ Pumpkin 仅支持**有界整数和布尔**模型。遇到不支持的变量、�
 
 ## 浏览器 Worker 与 WASM 部署
 
-在浏览器中，Pumpkin 默认在专用 Web Worker 中加载内置的 `pumpkin.wasm`。在 `file:` 协议或无源沙箱 iframe 中，会自动退回主线程执行。
+在浏览器与 Node.js 中，Pumpkin 默认均在调用线程加载并执行内置的 `pumpkin.wasm`（`useWorker: false`），因此在 `file:` 协议、严格 CSP（`worker-src 'none'`）与无源沙箱 iframe 中无需配置即可运行。
 
-如需强制主线程运行或从自定义路径托管 `pumpkin.wasm`：
+如需启用浏览器专用 Web Worker 或从自定义路径托管 `pumpkin.wasm`：
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -154,16 +154,16 @@ const model = new Model({ solver: "pumpkin" });
 const x = model.integer("x", { lb: 0, ub: 10 });
 model.objective(minimize(expr`${x}`));
 
-// 方式 1：单次调用强制在主线程运行
-await model.solve({ useWorker: false });
+// 方式 1：单次调用启用浏览器 Web Worker
+await model.solve({ useWorker: true });
 
 // 方式 2：在 PumpkinSolver 实例上配置默认值
-const syncModel = new Model({ solver: new PumpkinSolver({ useWorker: false }) });
+const workerModel = new Model({ solver: new PumpkinSolver({ useWorker: true }) });
 ```
 
 如果 `pumpkin.wasm` 加载失败或返回 HTML 回退页面，WaSHI 会直接抛出包含请求地址的错误，不会静默回退到外部 CDN。
 
-在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，可在首次调用 `solve()`、`check()` 或 `warmupPumpkin()` 之前加载自注册内联 WASM 包（`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js`，同时支持 ESM `import` 与传统 `<script>` 标签），从而在主线程和 Web Worker 模式下均无需 `fetch()` 即可运行（若禁用 Worker 或 `blob:`，请传入 `{ useWorker: false }`）。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
+在禁止 `fetch()` 的严格 CSP 环境（`connect-src 'none'`）下，只需在首次调用 `solve()`、`check()` 或 `warmupPumpkin()` 之前加载自注册内联 WASM 包（`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js`，同时支持 ESM `import` 与传统 `<script>` 标签），默认的调用线程模式（`useWorker: false`）即可在无需 `fetch()` 与 `worker-src blob:` 的情况下运行（若策略允许 `worker-src blob:`，传入 `{ useWorker: true }` 同样无需 `fetch()`）。详见[运行环境与部署](../getting-started/runtimes.md#csp-fetch-free)。
 
 ---
 

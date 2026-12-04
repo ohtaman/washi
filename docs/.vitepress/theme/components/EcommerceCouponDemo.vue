@@ -168,7 +168,7 @@ async function runSingleCartModel(cartVal: number, enableFillers: boolean) {
   const fillerCostExpr = dot(netCostMap, addFiller);
 
   m.objective(minimize(fillerCostExpr.sub(totalDiscExpr).add(cartVal)));
-  const solveStatus = await m.solve();
+  const solveStatus = await m.solve({ useWorker: true });
 
   if (solveStatus !== "Optimal") {
     return {

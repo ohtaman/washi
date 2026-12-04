@@ -2,7 +2,7 @@
 
 **HiGHS** はエディンバラ大学で開発が始まったオープンソースの数理最適化ソルバーです（[highs.dev](https://highs.dev/) · [ERGO-Code/HiGHS](https://github.com/ERGO-Code/HiGHS)）。線形計画問題（LP）、混合整数計画問題（MIP）、および凸二次計画問題（QP）を解けます。
 
-`@ohtaman/washi` では HiGHS が標準搭載のデフォルトソルバー（MIT ライセンス）です。追加パッケージ不要のシングルスレッド WebAssembly として同梱されており、Node.js やブラウザの Web Worker で動作します。`SharedArrayBuffer` や `COOP`/`COEP` ヘッダー（[Cross-Origin Isolation 設定](../getting-started/cross-origin.md)）も不要です。
+`@ohtaman/washi` では HiGHS が標準搭載のデフォルトソルバー（MIT ライセンス）です。追加パッケージ不要のシングルスレッド WebAssembly として同梱されており、Node.js・ブラウザの双方で標準で呼び出し元スレッド上で動作します（`{ useWorker: true }` によるブラウザ Web Worker 実行にも対応）。`SharedArrayBuffer` や `COOP`/`COEP` ヘッダー（[Cross-Origin Isolation 設定](../getting-started/cross-origin.md)）も不要です。
 
 ---
 
@@ -100,7 +100,7 @@ console.log(qpModel.status, qpModel.objectiveValue, x.value, y.value);
 | `presolve` | `"on" \| "off" \| "choose"` | 求解前の前処理を制御。 |
 | `outputFlag` | `boolean` | ソルバーの内部ログ出力を有効化（既定は `false`）。 |
 | `relax` | `boolean` | 変数定義を書き換えずに MIP モデルの連続 LP 緩和問題を解く。 |
-| `useWorker` | `boolean` | ブラウザ環境で Web Worker を使用（ブラウザでの既定は `true`。`file:` URL やオリジンを持たない環境では `false` へフォールバック）。Node.js で `useWorker: true` を指定すると `Error` を投げる。 |
+| `useWorker` | `boolean` | `true` を指定するとブラウザの Web Worker を使用（ブラウザ・Node.js ともに既定は `false`）。Node.js や Web Worker 非対応環境で `useWorker: true` を指定すると `Error` を投げる。 |
 | `wasmUrl` | `string` | この呼び出しで使う `highs.wasm` の URL を上書き（同梱バイナリに戻すには `setHighsWasmUrl(null)` を使用）。 |
 | `signal` | `AbortSignal` | 実行中の求解を中断。ブラウザの Web Worker では強制終了し、取得済みの MIP 暫定解があればそれを返す。メインスレッドや Node.js では協調的に中断。 |
 | `onProgress` | `(ev) => void` | 経過時間・暫定目的関数値・双対境界・ギャップを逐次受け取る進捗コールバック。 |
@@ -150,9 +150,7 @@ if (model.hasPrimalSolution) {
 
 ## ブラウザでの Web Worker・WASM 設定
 
-ブラウザではデフォルトで専用の Web Worker 内で HiGHS を実行します。これにより UI 描画を妨げず、`onProgress` による進捗通知や `AbortSignal` による中断も機能します。
-
-メインスレッドで実行したい場合や、独自パスから `highs.wasm` を読み込みたい場合は `useWorker`・`setHighsWasmUrl`・`wasmUrl` を使います。
+ブラウザと Node.js の双方で、HiGHS は既定で呼び出し元スレッド上（`useWorker: false`）で実行されるため、厳格な CSP（`worker-src 'none'`）、`file://`、サンドボックス化された iframe でも設定なしで動作します。UI 描画をブロックせず長時間の求解や `AbortSignal` による即時強制中断を有効にしたい場合は、`{ useWorker: true }` でブラウザ Web Worker 実行を有効化するか、`setHighsWasmUrl`・`wasmUrl` で独自パスから `highs.wasm` を読み込んでください。
 
 ```typescript
 import { Model, expr, maximize } from "@ohtaman/washi";
@@ -165,18 +163,18 @@ const model = new Model({ solver: "highs" });
 const x = model.continuous("x", { lb: 0, ub: 10 });
 model.objective(maximize(expr`${x}`));
 
-// 方法 1: solve 呼び出しごとに Web Worker 無効化や wasmUrl を指定
-await model.solve({ useWorker: false, wasmUrl: "/assets/wasm/highs.wasm" });
+// 方法 1: solve 呼び出しごとに Web Worker 有効化や wasmUrl を指定
+await model.solve({ useWorker: true, wasmUrl: "/assets/wasm/highs.wasm" });
 
 // 方法 2: HighsSolver インスタンスの既定値として指定
-const syncModel = new Model({
-  solver: new HighsSolver({ useWorker: false }),
+const workerModel = new Model({
+  solver: new HighsSolver({ useWorker: true }),
 });
 ```
 
 `highs.wasm` の読み込みに失敗した場合や HTML のエラーページが返された場合、外部 CDN へフォールバックせず、試行した URL を含むエラーを投げます。
 
-`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()` や `warmupHighs()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むことで、メインスレッド・Web Worker の両方で `fetch()` なしに起動できます（Worker や `blob:` が制限される場合は `{ useWorker: false }` を指定してください）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
+`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()` や `warmupHighs()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むだけで、既定のメインスレッド実行（`useWorker: false`）なら `fetch()` も `worker-src blob:` も不要で動作します（`worker-src blob:` が許可されている場合は `{ useWorker: true }` でも `fetch()` なしで動作します）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
 
 ---
 

@@ -9,7 +9,7 @@ Build self-contained, single-file `index.html` applications that bundle `@ohtama
 A standard `vite-plugin-singlefile` build already inlines JS modules, CSS, web fonts, and images from any npm dependency (`react`, `katex`, `chart.js`, `tailwindcss`, etc.) into one HTML file. WaSHI adds three extra single-file constraints that standard plugins do not handle alone:
 
 1. **Blocked `fetch()` on `file://`**: Browsers block relative `fetch("./highs.wasm")` requests on opaque `file://` origins. Embed compressed WASM inside inert `<script type="text/plain">` tags and hydrate via `FileReader.readAsDataURL()` (`data:application/wasm;base64,...`) passed to `setHighsWasmUrl()` / `setPumpkinWasmUrl()`. Avoid `URL.createObjectURL()` because opaque `file://` origins produce restricted `blob:null/...` URLs.
-2. **No external Worker scripts**: Intercept WaSHI's internal solver asset and worker-factory modules during bundling so Vite emits zero sidecar `.wasm` or `*-worker.js` files, and always pass `{ useWorker: false }` in `solve()` / `check()` so the same HTML also stays single-file if hosted over `http://` or `https://`.
+2. **No external Worker scripts**: WaSHI defaults to calling-thread execution (`useWorker: false`); also intercept WaSHI's internal solver asset and worker-factory modules during bundling so Vite emits zero sidecar `.wasm` or `*-worker.js` files, and `{ useWorker: true }` throws cleanly rather than expecting missing sidecar workers.
 3. **Small file size via gzip**: Raw Base64-encoded `.wasm` in JS swells the HTML past 8.5 MiB and slows script parsing. Gzipping (`level: 9`) into inert `<script type="text/plain" id="washi-wasm-*-gz">` tags shrinks the combined HiGHS + Pumpkin payload to roughly **1.8–2.4 MiB Base64** and decompresses in milliseconds via standard `DecompressionStream("gzip")`.
 
 ## Supported Solvers & Hard Exclusions
@@ -286,9 +286,9 @@ export function hydrateOfflineWashiSolvers(
 }
 ```
 
-## Step 4: Model, Solve with `{ useWorker: false }`, and Verify
+## Step 4: Model, Solve on Calling Thread (`useWorker: false` default), and Verify
 
-Always call `await hydrateOfflineWashiSolvers(...)` once before solving, pass `{ useWorker: false }` in every `solve()` / `check()` call, and assert `m.verify().valid` (never hardcode solver answers in UI state). Because `{ useWorker: false }` runs on the browser main thread, set a sensible `timeLimit` (e.g. `{ useWorker: false, timeLimit: 5 }`) for non-trivial MIP/CP models so the UI does not appear frozen and always yields a frame before displaying loading indicators:
+Always call `await hydrateOfflineWashiSolvers(...)` once before solving, use calling-thread execution (the default `useWorker: false`; passing `{ useWorker: true }` is blocked in single-file offline builds), and assert `m.verify().valid` (never hardcode solver answers in UI state). Because calling-thread execution runs on the browser main thread, set a sensible `timeLimit` (e.g. `{ timeLimit: 5 }`) for non-trivial MIP/CP models so the UI does not appear frozen and always yields a frame before displaying loading indicators:
 
 ```ts
 import katex from "katex";
@@ -305,7 +305,7 @@ async function runOptimization() {
   m.constraint(expr`${x} + ${y} <= 7`, "capacity");
   m.objective(maximize(expr`3 * ${x} + 2 * ${y}`));
 
-  const status = await m.solve({ useWorker: false });
+  const status = await m.solve();
   const report = m.verify();
   if (!report.valid) {
     throw new Error(`Solution verification failed: ${JSON.stringify(report.violations)}`);

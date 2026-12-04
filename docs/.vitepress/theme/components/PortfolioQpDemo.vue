@@ -71,7 +71,7 @@ async function solvePortfolio() {
     }
 
     m.objective(minimize(risk));
-    const solveStatus = await m.solve();
+    const solveStatus = await m.solve({ useWorker: true });
     solveTimeMs.value = performance.now() - t0;
     status.value = solveStatus;
     solveError.value = null;

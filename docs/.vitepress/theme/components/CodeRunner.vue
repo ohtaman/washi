@@ -56,6 +56,7 @@ async function runSlotCode() {
     }
 
     const res = await runWashiSnippet(rawCode, {
+      defaultUseWorker: true,
       onPhase: (phase) => {
         runPhase.value = phase;
       },

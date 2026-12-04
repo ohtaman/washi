@@ -1,10 +1,13 @@
+import {
+  assertBrowserWebWorkerAvailable,
+  isBrowserWebWorkerAvailable,
+} from "../browser-worker.js";
 import { latchDefaultWasmSource, peekLatchedDefaultWasmSource } from "../embedded-wasm.js";
 import {
   getPumpkinWasmUrl,
   isPumpkinRuntimeCached,
   loadPumpkinRuntime,
   registerPumpkinWorkerResetHook,
-  shouldUseWorker,
 } from "./loader.js";
 import type { SolveProgressEvent } from "../../types.js";
 import { createPumpkinWorker } from "./worker-factory.js";
@@ -600,36 +603,52 @@ export function disposeSharedPumpkinWorkerClient(): void {
 }
 
 /**
- * Returns `true` when the Pumpkin WASM runtime (or shared Web Worker) is already warmed for `options`.
+ * Returns `true` when the Pumpkin WASM runtime (calling thread by default, or shared Web Worker when `useWorker: true`)
+ * is already warmed for `options`.
  */
 export function isPumpkinWarmed(
   options: { useWorker?: boolean; wasmUrl?: string | null } = {}
 ): boolean {
+  if (options.useWorker !== undefined && typeof options.useWorker !== "boolean") {
+    throw new Error(
+      `Invalid Pumpkin option "useWorker": expected boolean, got ${typeof options.useWorker}.`
+    );
+  }
   validateOptionalWasmUrl(options.wasmUrl);
-  const useWorker = Boolean(options.useWorker ?? shouldUseWorker());
-  if (useWorker) {
-    return sharedWorkerClient !== null && sharedWorkerClient.isWarmed(options.wasmUrl);
+  if (options.useWorker === true) {
+    return (
+      isBrowserWebWorkerAvailable() &&
+      sharedWorkerClient !== null &&
+      sharedWorkerClient.isWarmed(options.wasmUrl)
+    );
   }
   return isPumpkinRuntimeCached(options.wasmUrl);
 }
 
 /**
- * Pre-initialize the Pumpkin WebAssembly runtime (inside the shared Web Worker when used,
- * or on the main thread otherwise) so subsequent solve/check calls avoid cold WASM latency.
+ * Pre-initialize the Pumpkin WebAssembly runtime (on the calling thread by default,
+ * or inside the shared Web Worker when `useWorker: true`) so subsequent solve/check calls avoid cold WASM latency.
  */
 export async function warmupPumpkin(
   options: { useWorker?: boolean; wasmUrl?: string | null; signal?: AbortSignal } = {}
 ): Promise<{ cached: boolean }> {
   const { signal } = options;
+  if (options.useWorker !== undefined && typeof options.useWorker !== "boolean") {
+    throw new Error(
+      `Invalid Pumpkin option "useWorker": expected boolean, got ${typeof options.useWorker}.`
+    );
+  }
   validateOptionalWasmUrl(options.wasmUrl);
   if (signal?.aborted) {
     return { cached: false };
   }
+  const useWorker = options.useWorker === true;
+  if (useWorker) {
+    assertBrowserWebWorkerAvailable();
+  }
   if (isPumpkinWarmed(options)) {
     return { cached: true };
   }
-
-  const useWorker = Boolean(options.useWorker ?? shouldUseWorker());
 
   if (useWorker) {
     await getSharedPumpkinWorkerClient().check(

@@ -87,7 +87,7 @@ if (result.status === "Unsat") {
 | オプション | 型 | 説明 |
 | :--- | :--- | :--- |
 | `timeLimit` | `number` | 最大実行時間（秒）。 |
-| `useWorker` | `boolean` | ブラウザ環境で Web Worker を使用（ブラウザでの既定は `true`。`file:` URL やオリジンを持たない環境では `false` へフォールバック）。Node.js で `useWorker: true` を指定すると `Error` を投げる。 |
+| `useWorker` | `boolean` | `true` を指定するとブラウザの Web Worker を使用（ブラウザ・Node.js ともに既定は `false`）。Node.js や Web Worker 非対応環境で `useWorker: true` を指定すると `Error` を投げる。 |
 | `wasmUrl` | `string \| null` | 使用する `pumpkin.wasm` の URL を上書き（`null` で同梱バイナリを使用。グローバル設定は `setPumpkinWasmUrl()`）。 |
 | `signal` | `AbortSignal` | 実行中の処理や探索を中断。ブラウザの Web Worker では強制終了し、取得済みの暫定解があればそれを保持。メインスレッドや Node.js ではチェックポイントで協調的に中断。 |
 | `onProgress` | `(ev) => void` | 経過時間と暫定目的関数値を逐次受け取る進捗コールバック（`solve()` のみ対応、`check()` では無視）。 |
@@ -139,9 +139,9 @@ Pumpkin は **有界な整数変数と真偽値変数**のみからなるモデ�
 
 ## ブラウザでの Worker と WASM 配置
 
-ブラウザではデフォルトで同梱の `pumpkin.wasm` を専用 Web Worker 内で読み込みます。`file:` URL やオリジンを持たない `sandbox` 属性付きの iframe では、自動的にメインスレッドでの実行へフォールバックします。
+ブラウザと Node.js の双方で、Pumpkin は既定で呼び出し元スレッド上（`useWorker: false`）で `pumpkin.wasm` を実行するため、`file:` URL・厳格な CSP（`worker-src 'none'`）・オリジンを持たない `sandbox` 付き iframe でも追加設定なしで動作します。
 
-メインスレッドでの実行や独自 URL から `pumpkin.wasm` を読み込む設定例は次のとおりです。
+ブラウザで専用 Web Worker 実行を有効化したり、独自 URL から `pumpkin.wasm` を読み込む設定例は次のとおりです。
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -154,16 +154,16 @@ const model = new Model({ solver: "pumpkin" });
 const x = model.integer("x", { lb: 0, ub: 10 });
 model.objective(minimize(expr`${x}`));
 
-// 方法 1: 単一の呼び出しでメインスレッド実行を指定
-await model.solve({ useWorker: false });
+// 方法 1: 単一の呼び出しで Web Worker 実行を有効化
+await model.solve({ useWorker: true });
 
 // 方法 2: PumpkinSolver インスタンスの既定値として指定
-const syncModel = new Model({ solver: new PumpkinSolver({ useWorker: false }) });
+const workerModel = new Model({ solver: new PumpkinSolver({ useWorker: true }) });
 ```
 
 `pumpkin.wasm` の読み込みに失敗した場合や HTML のエラーページが返された場合、外部 CDN へフォールバックせず、試行した URL を含むエラーを投げます。
 
-`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()`・`check()`・`warmupPumpkin()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むことで、メインスレッド・Web Worker の両方で `fetch()` なしに起動できます（Worker や `blob:` が制限される場合は `{ useWorker: false }` を指定してください）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
+`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()`・`check()`・`warmupPumpkin()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むだけで、既定のメインスレッド実行（`useWorker: false`）なら `fetch()` も `worker-src blob:` も不要で動作します（`worker-src blob:` が許可されている場合は `{ useWorker: true }` でも `fetch()` なしで動作します）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
 
 ---
 

@@ -2,7 +2,7 @@
 
 **HiGHS** is an open-source mathematical optimization solver started at the University of Edinburgh ([highs.dev](https://highs.dev/) · [ERGO-Code/HiGHS](https://github.com/ERGO-Code/HiGHS)). It solves Linear Programming (LP), Mixed-Integer Programming (MIP), and convex Quadratic Programming (QP) problems.
 
-In `@ohtaman/washi`, HiGHS is the built-in default solver under the MIT license. It ships as a single-threaded WebAssembly binary with zero external dependencies, runs in Node.js and browser Web Workers, and requires no `SharedArrayBuffer` or `COOP`/`COEP` headers (see [Cross-Origin Isolation](../getting-started/cross-origin.md)).
+In `@ohtaman/washi`, HiGHS is the built-in default solver under the MIT license. It ships as a single-threaded WebAssembly binary with zero external dependencies, runs on the calling thread by default in both Node.js and browsers (with optional Web Worker execution via `useWorker: true`), and requires no `SharedArrayBuffer` or `COOP`/`COEP` headers (see [Cross-Origin Isolation](../getting-started/cross-origin.md)).
 
 ---
 
@@ -100,7 +100,7 @@ Pass execution options into `model.solve()` or the `HighsSolver` constructor. Hi
 | `presolve` | `"on" \| "off" \| "choose"` | Controls model presolve before optimization. |
 | `outputFlag` | `boolean` | Enables internal solver logs (`false` by default). |
 | `relax` | `boolean` | Solves the continuous LP relaxation of a MIP model without modifying variable declarations. |
-| `useWorker` | `boolean` | Runs HiGHS in a browser Web Worker (`true` by default in browsers; falls back to `false` on `file:` URLs or opaque origins). Passing `useWorker: true` in Node.js throws an `Error`. |
+| `useWorker` | `boolean` | Runs HiGHS in a browser Web Worker when `true` (`false` by default in both browsers and Node.js). Passing `useWorker: true` in Node.js or environments without browser Web Workers throws an `Error`. |
 | `wasmUrl` | `string` | Overrides the `highs.wasm` asset URL for this call (call `setHighsWasmUrl(null)` to reset to the bundled binary). |
 | `signal` | `AbortSignal` | Cancels an in-flight solve. In a browser Web Worker, aborts preemptively and returns the last captured MIP incumbent if available; on the main thread or in Node.js, cancels cooperatively. |
 | `onProgress` | `(ev) => void` | Receives live elapsed time, primal objective, dual bound, and gap updates. |
@@ -150,9 +150,7 @@ if (model.hasPrimalSolution) {
 
 ## Web Worker & WASM Configuration in Browsers
 
-In browsers, WaSHI runs HiGHS inside a dedicated Web Worker by default. This keeps UI rendering responsive and allows `onProgress` updates and `AbortSignal` cancellation during long solves.
-
-To run on the main thread (for example, in environments that restrict Web Workers) or serve `highs.wasm` from a custom path, configure `useWorker`, `setHighsWasmUrl`, or `wasmUrl`:
+In both browsers and Node.js, HiGHS runs on the calling thread by default (`useWorker: false`), so strict CSP (`worker-src 'none'`), `file://`, and sandboxed iframes work without configuration. To offload interactive UIs or long-running solves to a dedicated browser Web Worker (keeping UI rendering responsive and enabling immediate preemptive `AbortSignal` termination), pass `useWorker: true`, or configure `setHighsWasmUrl` / `wasmUrl` to load `highs.wasm` from a custom path:
 
 ```typescript
 import { Model, expr, maximize } from "@ohtaman/washi";
@@ -165,18 +163,18 @@ const model = new Model({ solver: "highs" });
 const x = model.continuous("x", { lb: 0, ub: 10 });
 model.objective(maximize(expr`${x}`));
 
-// Option 1: Disable the Web Worker or override wasmUrl per solve call
-await model.solve({ useWorker: false, wasmUrl: "/assets/wasm/highs.wasm" });
+// Option 1: Enable a browser Web Worker or override wasmUrl per solve call
+await model.solve({ useWorker: true, wasmUrl: "/assets/wasm/highs.wasm" });
 
 // Option 2: Configure defaults on a HighsSolver instance
-const syncModel = new Model({
-  solver: new HighsSolver({ useWorker: false }),
+const workerModel = new Model({
+  solver: new HighsSolver({ useWorker: true }),
 });
 ```
 
 If `highs.wasm` fails to load or returns an HTML error page, WaSHI throws an error with the attempted URL instead of silently falling back to an external CDN.
 
-For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()` or `warmupHighs()` call—this works in both main-thread and Web Worker mode without `fetch()` (pass `{ useWorker: false }` if Workers/`blob:` are blocked). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
+For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/highs-inline` / `solvers/highs-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()` or `warmupHighs()` call—calling-thread execution (`useWorker: false`) works without `fetch()` or `worker-src blob:` out of the box (and `{ useWorker: true }` also works without `fetch()` if `worker-src blob:` is permitted). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
 
 ---
 

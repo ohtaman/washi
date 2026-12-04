@@ -197,7 +197,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 
 ## 🌐 浏览器与 Web Worker 使用指南
 
-- **打包工具 (Vite / webpack 5)**：直接 `import { Model } from "@ohtaman/washi"` 即可。在标准源（`http://` / `https://`）的浏览器环境中，**HiGHS** 与 **Pumpkin** 默认在专用 Web Worker 中求解（`file://` 等不透明源会自动回退到 `{ useWorker: false }`，也可显式传入 `{ useWorker: false }` 在主线程执行）。
+- **打包工具 (Vite / webpack 5)**：直接 `import { Model } from "@ohtaman/washi"` 即可。在浏览器与 Node.js 环境中，**HiGHS** 与 **Pumpkin** 默认均在调用线程（`useWorker: false`）执行，因此 `file://`、严格 CSP 与沙箱 iframe 均无需额外配置即可运行；如需在浏览器后台线程执行耗时求解，请显式传入 `{ useWorker: true }`。
 - **原生 ESM / Script 标签 / CDN**：部署 `dist/browser/` 目录（含 `solvers/highs.wasm`、`solvers/pumpkin.wasm` 与 Worker 资源）或从 CDN 加载。`washi.js` 与 `washi.min.js` 均已开箱内置 HiGHS 与 Pumpkin。
 
 ```html
@@ -218,7 +218,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **受严格 CSP 限制的单文件页面（`connect-src 'none'`）**：若宿主环境允许加载 CDN 脚本（`script-src`）但拦截 `.wasm` 的 `fetch()`，只需在首次调用 `solve()` / `check()` 之前加载自注册内联 WASM 包（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js`——同一文件同时支持 ES 模块 `import` 与传统 `<script>` 标签），无需手写 base64 解码或 setter。若环境禁用 Worker 或 `blob:`，请传入 `{ useWorker: false }`。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
+> **受严格 CSP 限制的单文件页面（`connect-src 'none'`）**：若宿主环境允许加载 CDN 脚本（`script-src`）但拦截 `.wasm` 的 `fetch()`，只需在首次调用 `solve()` / `check()` 之前加载自注册内联 WASM 包（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js`——同一文件同时支持 ES 模块 `import` 与传统 `<script>` 标签），无需手写 base64 解码或 setter。由于默认在调用线程执行，除非显式传入 `{ useWorker: true }`，否则也无需在 CSP 中开放 Worker 或 `blob:`。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
 
 > [!NOTE]
 > **浏览器中使用 Z3**：Z3 的 WebAssembly 引擎依赖 `SharedArrayBuffer`，需要 **Secure Context**（`HTTPS` 或 `localhost`）以及跨源隔离响应头（`Cross-Origin-Opener-Policy: same-origin` 与 `Cross-Origin-Embedder-Policy: require-corp`）。详见[跨源隔离指南](https://washi.ohtaman.dev/zh/getting-started/cross-origin)与 [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md)。**HiGHS**、**Pumpkin** 与 **GLPK** 均无需跨源隔离响应头即可运行。

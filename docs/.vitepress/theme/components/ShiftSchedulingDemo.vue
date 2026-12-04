@@ -228,7 +228,7 @@ async function solveRoster() {
       ])
     );
     m.objective(minimize(dot(costMap, shift)));
-    const solveStatus = await m.solve();
+    const solveStatus = await m.solve({ useWorker: true });
     const elapsed = performance.now() - t0;
     solveTimeMs.value = elapsed;
 

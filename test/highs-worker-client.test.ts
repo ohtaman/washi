@@ -22,7 +22,10 @@ describe("HiGHS worker failures", () => {
 
   it("rejects all pending requests on a load error and permits a fresh worker", async () => {
     const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
-    const requests = [solveLp("first"), solveLp("second")];
+    const requests = [
+      solveLp("first", { useWorker: true }),
+      solveLp("second", { useWorker: true }),
+    ];
     const rejected = requests.map((request) => expect(request).rejects.toThrow("Worker failed"));
     await vi.waitFor(() => expect(FakeWorker.instances[0]?.messages).toHaveLength(1));
     const failed = FakeWorker.instances[0];
@@ -30,7 +33,7 @@ describe("HiGHS worker failures", () => {
     await Promise.all(rejected);
     expect(failed.terminate).toHaveBeenCalledOnce();
 
-    const retry = solveLp("retry");
+    const retry = solveLp("retry", { useWorker: true });
     await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(2));
     const worker = FakeWorker.instances[1];
     const id = worker.messages[0].id;
@@ -40,7 +43,7 @@ describe("HiGHS worker failures", () => {
 
   it("rejects when a response cannot be deserialized", async () => {
     const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
-    const request = solveLp("model");
+    const request = solveLp("model", { useWorker: true });
     const rejected = expect(request).rejects.toThrow("deserialize");
     await vi.waitFor(() => expect(FakeWorker.instances[0]?.messages).toHaveLength(1));
     FakeWorker.instances[0].onmessageerror?.();
@@ -50,15 +53,18 @@ describe("HiGHS worker failures", () => {
   it("rejects a failed postMessage instead of leaving a pending promise", async () => {
     vi.spyOn(FakeWorker.prototype, "postMessage").mockImplementationOnce(() => { throw new Error("clone failed"); });
     const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
-    await expect(solveLp("model")).rejects.toThrow("clone failed");
+    await expect(solveLp("model", { useWorker: true })).rejects.toThrow("clone failed");
   });
 
-  it("defaults to main-thread execution when effective window.origin is opaque or file:, including URL-loaded sandboxed iframes", async () => {
+  it("defaults to calling-thread execution across all browser origins and opts into Workers only with useWorker: true", async () => {
     for (const winStub of [
-      // URL-loaded <iframe sandbox="allow-scripts" src="https://example.com/embed.html">:
-      // location.origin is the HTTPS URL origin, whereas effective window.origin is "null".
+      // Standard HTTPS origin
+      { origin: "https://example.com", location: { origin: "https://example.com", protocol: "https:" } },
+      // Same-origin about:blank iframe inherits window.origin from parent
+      { origin: "https://example.com", location: { origin: "null", protocol: "about:" } },
+      // URL-loaded <iframe sandbox="allow-scripts" src="https://example.com/embed.html">
       { origin: "null", location: { origin: "https://example.com", protocol: "https:" } },
-      // Local file:// page in Chromium (window.origin === "null", location.origin === "file://")
+      // Local file:// page in Chromium
       { origin: "null", location: { origin: "file://", protocol: "file:" } },
       // Fallback path when synthetic environment omits window.origin on file:
       { location: { origin: "file://", protocol: "file:" } },
@@ -70,17 +76,29 @@ describe("HiGHS worker failures", () => {
 
       const loader = await import("../src/modeler/solvers/highs/loader.js");
       vi.spyOn(loader, "resolveBrowserWasmUrl").mockResolvedValue("https://cdn.example.com/highs.wasm");
+      vi.spyOn(loader, "getHighs").mockResolvedValue({} as any);
+      const isCachedSpy = vi.spyOn(loader, "isHighsCached").mockResolvedValue(true);
       const mainThreadSpy = vi
         .spyOn(loader, "solveLpWithHighs")
         .mockResolvedValue({ result: { Status: "Optimal", ObjectiveValue: 42, Columns: {}, Rows: [] }, runTime: 0.01 });
 
-      const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
+      const workerClient = await import("../src/modeler/solvers/highs/worker-client.js");
+      const highsIndex = await import("../src/modeler/solvers/highs/index.js");
+      expect("shouldUseWorker" in workerClient).toBe(false);
+      expect("shouldUseWorker" in highsIndex).toBe(false);
+
+      const { solveLp, warmupHighs, isHighsWarmed } = workerClient;
+
+      await expect(isHighsWarmed()).resolves.toBe(true);
+      expect(isCachedSpy).toHaveBeenCalledOnce();
+      await expect(warmupHighs()).resolves.toEqual({ cached: true });
 
       const defaultRes = await solveLp("Maximize\n obj: x\nEnd");
       expect(defaultRes.result.Status).toBe("Optimal");
       expect(FakeWorker.instances).toHaveLength(0);
       expect(mainThreadSpy).toHaveBeenCalledOnce();
 
+      await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(false);
       const explicitWorkerPromise = solveLp("Maximize\n obj: x\nEnd", { useWorker: true });
       await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
       const worker = FakeWorker.instances[0];
@@ -92,32 +110,7 @@ describe("HiGHS worker failures", () => {
     }
   });
 
-  it("defaults to Web Worker execution on standard web origins and inherited-origin about:blank iframes", async () => {
-    for (const winStub of [
-      { origin: "https://example.com", location: { origin: "https://example.com", protocol: "https:" } },
-      // Same-origin about:blank iframe inherits window.origin from parent even though location.origin is "null".
-      { origin: "https://example.com", location: { origin: "null", protocol: "about:" } },
-    ]) {
-      vi.resetModules();
-      FakeWorker.instances = [];
-      vi.stubGlobal("window", winStub);
-      vi.stubGlobal("Worker", FakeWorker);
-
-      const loader = await import("../src/modeler/solvers/highs/loader.js");
-      vi.spyOn(loader, "resolveBrowserWasmUrl").mockResolvedValue("https://cdn.example.com/highs.wasm");
-
-      const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
-      const req = solveLp("Maximize\n obj: x\nEnd");
-      await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
-      const worker = FakeWorker.instances[0];
-      worker.onmessage?.({
-        data: { type: "SOLVE_SUCCESS", id: worker.messages[0].id, result: { Status: "Optimal" }, runTime: 0.01 },
-      });
-      await expect(req).resolves.toMatchObject({ result: { Status: "Optimal" } });
-    }
-  });
-
-  it("warms up the HiGHS worker once per active worker instance and resets cache on worker failure", async () => {
+  it("warms up the HiGHS worker once per active worker instance when useWorker: true and resets cache on worker failure", async () => {
     vi.resetModules();
     FakeWorker.instances = [];
     vi.stubGlobal("window", { origin: "https://example.com", location: { origin: "https://example.com", protocol: "https:" } });
@@ -129,24 +122,24 @@ describe("HiGHS worker failures", () => {
     const { isHighsWarmed, warmupHighs } = await import(
       "../src/modeler/solvers/highs/worker-client.js"
     );
-    await expect(isHighsWarmed()).resolves.toBe(false);
+    await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(false);
 
-    const firstWarmup = warmupHighs();
+    const firstWarmup = warmupHighs({ useWorker: true });
     await vi.waitFor(() => expect(FakeWorker.instances[0]?.messages).toHaveLength(1));
     const worker1 = FakeWorker.instances[0];
     expect(worker1.messages[0].type).toBe("WARMUP");
     worker1.onmessage?.({ data: { type: "WARMUP_SUCCESS", id: worker1.messages[0].id } });
     await expect(firstWarmup).resolves.toEqual({ cached: false });
-    await expect(isHighsWarmed()).resolves.toBe(true);
+    await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(true);
 
     // Second warmup on the same healthy worker must short-circuit without posting
-    await expect(warmupHighs()).resolves.toEqual({ cached: true });
+    await expect(warmupHighs({ useWorker: true })).resolves.toEqual({ cached: true });
     expect(worker1.messages).toHaveLength(1);
 
     // Worker crash clears warmed state so retry warms a fresh worker
     worker1.onerror?.({ message: "worker crashed" });
-    await expect(isHighsWarmed()).resolves.toBe(false);
-    const retryWarmup = warmupHighs();
+    await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(false);
+    const retryWarmup = warmupHighs({ useWorker: true });
     await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(2));
     const worker2 = FakeWorker.instances[1];
     expect(worker2.messages[0].type).toBe("WARMUP");
@@ -168,17 +161,17 @@ describe("HiGHS worker failures", () => {
     );
 
     const ac = new AbortController();
-    const warmupPromise = warmupHighs({ signal: ac.signal });
+    const warmupPromise = warmupHighs({ useWorker: true, signal: ac.signal });
     await vi.waitFor(() => expect(FakeWorker.instances[0]?.messages).toHaveLength(1));
     const worker1 = FakeWorker.instances[0];
     expect(worker1.messages[0].type).toBe("WARMUP");
 
-    const queuedSolve = solveLp("Maximize\n obj: x\nEnd");
+    const queuedSolve = solveLp("Maximize\n obj: x\nEnd", { useWorker: true });
     ac.abort();
 
     await expect(warmupPromise).resolves.toEqual({ cached: false });
     expect(worker1.terminate).toHaveBeenCalledOnce();
-    await expect(isHighsWarmed()).resolves.toBe(false);
+    await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(false);
 
     await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(2));
     const worker2 = FakeWorker.instances[1];
@@ -188,10 +181,10 @@ describe("HiGHS worker failures", () => {
       data: { type: "SOLVE_SUCCESS", id: worker2.messages[0].id, result: { Status: "Optimal" }, runTime: 0.01 },
     });
     await expect(queuedSolve).resolves.toMatchObject({ result: { Status: "Optimal" } });
-    await expect(isHighsWarmed()).resolves.toBe(true);
+    await expect(isHighsWarmed({ useWorker: true })).resolves.toBe(true);
   });
 
-  it("propagates synchronous Worker creation errors instead of falling back to main-thread WASM", async () => {
+  it("propagates synchronous Worker creation errors when useWorker: true instead of falling back to main-thread WASM", async () => {
     vi.resetModules();
     vi.stubGlobal("window", {
       origin: "https://example.com",
@@ -210,8 +203,8 @@ describe("HiGHS worker failures", () => {
 
     const { solveLp, warmupHighs } = await import("../src/modeler/solvers/highs/worker-client.js");
 
-    await expect(solveLp("Maximize\n obj: x\nEnd")).rejects.toThrow("Worker blocked by CSP");
-    await expect(warmupHighs()).rejects.toThrow("Worker blocked by CSP");
+    await expect(solveLp("Maximize\n obj: x\nEnd", { useWorker: true })).rejects.toThrow("Worker blocked by CSP");
+    await expect(warmupHighs({ useWorker: true })).rejects.toThrow("Worker blocked by CSP");
     expect(mainThreadSpy).not.toHaveBeenCalled();
     expect(getHighsSpy).not.toHaveBeenCalled();
   });
@@ -253,6 +246,17 @@ describe("HiGHS worker failures", () => {
     await expect(
       workerClient.solveLp("Maximize\n obj: x\nEnd", { useWorker: true })
     ).rejects.toThrow(/Web Worker.*unavailable|useWorker/i);
+    await expect(workerClient.warmupHighs({ useWorker: true })).rejects.toThrow(
+      /Web Worker.*unavailable|useWorker/i
+    );
+    await expect(workerClient.isHighsWarmed({ useWorker: true })).resolves.toBe(false);
+    await expect(workerClient.isHighsWarmed({ useWorker: "true" as any })).rejects.toThrow(
+      /Invalid HiGHS option "useWorker"/i
+    );
+    const { peekLatchedDefaultWasmSource } = await import(
+      "../src/modeler/solvers/embedded-wasm.js"
+    );
+    expect(peekLatchedDefaultWasmSource("highs")).toBeNull();
     expect(mainThreadSpy).not.toHaveBeenCalled();
   });
 
@@ -303,8 +307,8 @@ describe("HiGHS worker failures", () => {
 
     const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
     const ac = new AbortController();
-    const first = solveLp("Maximize\n obj: x\nEnd", { signal: ac.signal });
-    const queued = solveLp("Maximize\n obj: x\nEnd");
+    const first = solveLp("Maximize\n obj: x\nEnd", { useWorker: true, signal: ac.signal });
+    const queued = solveLp("Maximize\n obj: x\nEnd", { useWorker: true });
 
     await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
     ac.abort();

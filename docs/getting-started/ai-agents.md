@@ -81,10 +81,10 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 - **When `fetch()` is blocked (`connect-src 'none'`)**: Hosted AI sandboxes—including **Claude.ai Artifacts** (edit and published links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow CDN scripts (`script-src`) while blocking `fetch()` via `connect-src` and blocking Web Workers via `worker-src`. Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—zero base64 or binary-setter boilerplate is required.
 - **Dual ESM & Classic `<script>` support (prefer ESM)**: Each `*-inline.js` file has no `import`/`export` statements, so the exact same file works via ESM `import` and classic `<script src="...">`, and default loaders (`washi.js`, `washi.min.js`, `dist/lib/*`) never reference it. Prefer **ESM (`<script type="module">`)** in dynamically injected sandboxes (such as ChatGPT inline visualizations), where classic `<script src>` tags can race with inline scripts on cold loads.
 - **Initialization semantics**: Load the inline pack **before** the first solver initialization (`solve()`, `check()`, or `warmup*()`). Before first initialization, load order between core (`washi.js` / `washi.min.js`) and `*-inline.js` does not matter. Once a solver's default WASM source is selected on first initialization, WaSHI latches it and does not switch on late pack loads (keeping main-thread and Worker behavior consistent). Explicit `set*WasmUrl()` / `{ wasmUrl }` still override the embedded pack when provided.
-- **Worker behavior & `useWorker: false` trade-offs**: WaSHI keeps `useWorker: true` as the default on `http(s):` origins (including regular web apps, Gemini Canvas, and Google Sites, where `*-inline.js` transfers embedded bytes via `postMessage` without calling `fetch()`). In Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations, or `file://`), pass `{ useWorker: false }` along with a `timeLimit` (main-thread execution blocks UI rendering, prevents immediate mid-solve `AbortSignal` interruption and live `onProgress` repaints, and lacks Worker crash isolation). Embedded previews whose CSP omits `'wasm-unsafe-eval'` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; open exported HTML in Chrome/Safari or via a local server.
+- **Worker behavior & calling-thread default (`useWorker: false`)**: HiGHS and Pumpkin default to `useWorker: false` (calling thread) everywhere so restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations), CSP `worker-src 'none'`, and `file://` pages work without configuration (set a `timeLimit` on main-thread UI solves so long runs do not freeze rendering). On normal `http(s):` interactive web apps (including regular web apps, Gemini Canvas, and Google Sites), pass `{ useWorker: true }` to offload solves to a Web Worker (keeping the UI responsive, enabling immediate mid-solve `AbortSignal` termination and live `onProgress` repaints, and transferring `*-inline.js` bytes via `postMessage` without calling `fetch()`). Embedded previews whose CSP omits `'wasm-unsafe-eval'` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; open exported HTML in Chrome/Safari or via a local server.
 
 ```html
-<!-- Recommended: ESM (<script type="module">) + { useWorker: false } -->
+<!-- Recommended: ESM (<script type="module">) on calling thread (useWorker: false default) -->
 <!-- Works across Claude Artifacts, ChatGPT/Codex inline visualizations, Gemini Canvas, Google Sites & file:// -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
@@ -95,7 +95,7 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
   const x = m.integer("x", { lb: 0 });
   m.objective(maximize(x));
   m.constraint(expr`${x} <= 10`, "cap");
-  await m.solve({ useWorker: false, timeLimit: 5 }); // Omit useWorker: false where Workers are allowed (e.g. Gemini Canvas, self-hosted)
+  await m.solve({ timeLimit: 5 }); // Pass { useWorker: true } for non-blocking Worker UIs where Workers are allowed
 </script>
 
 <!-- Classic <script> fallback (prefer ESM above in dynamically injected sandboxes) -->
@@ -108,7 +108,7 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
     const x = m.integer("x", { lb: 0 });
     m.objective(maximize(x));
     m.constraint(expr`${x} <= 10`, "cap");
-    await m.solve({ useWorker: false, timeLimit: 5 });
+    await m.solve({ timeLimit: 5 });
   })();
 </script>
 ```
@@ -124,9 +124,9 @@ Classic `<script>` tags load immediately invoked function expression (`IIFE`) bu
 
 #### Web Workers & Cancellation (`AbortSignal`)
 
-- **Default Workers**: On standard browser origins (`window.origin !== "null"`), HiGHS and Pumpkin default to Web Workers (`useWorker: true`). On opaque origins (`window.origin === "null"`, such as `file://` pages or sandboxed iframes without `allow-same-origin`), both default to `useWorker: false`.
-- **Worker cancellation**: Pre-solve cancellation (`signal.aborted`) works on all solvers, and `{ signal }` terminates in-flight HiGHS and Pumpkin Workers immediately.
-- **Main-thread & Node.js cancellation**: HiGHS checks `signal` during `onProgress` callbacks, Pumpkin polls `signal` at search checkpoints, and GLPK/Z3 only check `signal` before starting.
+- **Default Execution (`useWorker: false`)**: HiGHS and Pumpkin run on the calling thread by default in both browsers and Node.js, so `file://`, CSP-restricted environments (`worker-src 'none'`), and sandboxed iframes work without configuration. Pass `{ useWorker: true }` in browser environments to offload interactive UIs or long-running solves to a Web Worker (throws if browser Web Workers are unavailable).
+- **Worker cancellation**: Pre-solve cancellation (`signal.aborted`) works on all solvers, and `{ signal }` with `{ useWorker: true }` terminates in-flight HiGHS and Pumpkin Workers immediately.
+- **Main-thread & Node.js cancellation**: On the default calling thread (`useWorker: false`), HiGHS checks `signal` during `onProgress` callbacks, Pumpkin polls `signal` at search checkpoints, and GLPK/Z3 only check `signal` before starting.
 
 #### Solver Capabilities, Options, & Validation Errors
 

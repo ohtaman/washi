@@ -94,7 +94,7 @@ export interface SolverOptions {
   verbose?: boolean;
   /** Solve the continuous/LP relaxation of the model by relaxing integer and binary variables */
   relax?: boolean;
-  /** Use Web Worker for non-blocking browser execution */
+  /** Run HiGHS or Pumpkin inside a browser Web Worker to keep the UI responsive (default: `false`, calling thread) */
   useWorker?: boolean;
   /** AbortSignal to cancel an in-flight solve */
   signal?: AbortSignal;

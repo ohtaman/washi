@@ -1291,15 +1291,16 @@ function collectViolatedSlacks(
  */
 export async function diagnoseTimetableWithHiGHS(
   state: TimetableState,
-  options?: { signal?: AbortSignal; timeLimit?: number }
+  options?: { signal?: AbortSignal; timeLimit?: number; useWorker?: boolean }
 ): Promise<{ status: "Sat" | "Unsat" | "Unknown"; conflicts: ConstraintMeta[]; rawNames: string[] }> {
   const found = new Map<string, ConstraintMeta>();
   const timeLimit = options?.timeLimit ?? 4.0;
+  const useWorkerOpt = options?.useWorker !== undefined ? { useWorker: options.useWorker } : {};
 
   const pass1 = buildTimetableWashiModel(state, {
     elasticWeightMode: "prefer_structural",
   });
-  const status1 = await pass1.model.solve({ timeLimit, signal: options?.signal });
+  const status1 = await pass1.model.solve({ timeLimit, signal: options?.signal, ...useWorkerOpt });
   const obj1 = pass1.model.objectiveValue;
 
   if (status1 === "Optimal" && obj1 !== null && obj1 !== undefined && obj1 <= 1e-4) {
@@ -1316,7 +1317,7 @@ export async function diagnoseTimetableWithHiGHS(
     const pass2 = buildTimetableWashiModel(state, {
       elasticWeightMode: "prefer_user",
     });
-    const status2 = await pass2.model.solve({ timeLimit, signal: options?.signal });
+    const status2 = await pass2.model.solve({ timeLimit, signal: options?.signal, ...useWorkerOpt });
     const obj2 = pass2.model.objectiveValue;
     if (status2 === "Optimal" && obj2 !== null && obj2 !== undefined && obj2 > 1e-4) {
       collectViolatedSlacks(pass2.elasticSlacks, found);
@@ -1933,6 +1934,7 @@ export async function solveTimetableWithWashi(
   options?: {
     signal?: AbortSignal;
     timeLimit?: number;
+    useWorker?: boolean;
     referenceTimetable?: WeeklyTimetableSolution | null;
     movedSession?: MovedSessionHint | null;
   }
@@ -1993,6 +1995,7 @@ export async function solveTimetableWithWashi(
       timeLimit: options?.timeLimit ?? 4.0,
       relativeGap: 0.001,
       signal: options?.signal,
+      ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2089,7 +2092,10 @@ export async function solveTimetableWithWashi(
 
   if (status === "Infeasible") {
     try {
-      const diag = await diagnoseTimetableWithHiGHS(state, { signal: options?.signal });
+      const diag = await diagnoseTimetableWithHiGHS(state, {
+        signal: options?.signal,
+        ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+      });
       return {
         status: "Infeasible",
         solverUsed: "HiGHS (WASM)",

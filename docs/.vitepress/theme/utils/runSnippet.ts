@@ -6,11 +6,16 @@ import type {
   Solver,
   SolverOptions,
 } from "../../../../src/modeler/solvers/types.ts";
+import {
+  isBrowserWebWorkerAvailable,
+  resolveSolverAndOptionsWithWorkerDefault,
+} from "../../../../src/modeler/solvers/browser-worker.ts";
 
 export type SnippetRunPhase = "loading" | "running";
 
 export interface SnippetRunOptions {
   onPhase?: (phase: SnippetRunPhase) => void;
+  defaultUseWorker?: boolean;
 }
 
 export interface SnippetRunResult {
@@ -86,42 +91,6 @@ function formatConsoleArg(arg: unknown): string {
   return String(arg);
 }
 
-type SolverConstructor = new (options?: SolverOptions) => Solver;
-
-function isSolverInstance(value: unknown): value is Solver {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "solve" in value &&
-    typeof (value as { solve?: unknown }).solve === "function"
-  );
-}
-
-function resolveActiveSolverAndOptions(
-  modelSolver: Solver | null | undefined,
-  getSolverFn: (solverOrName?: string | Solver, options?: SolveOptions) => Solver,
-  solverOrOptions?: Solver | string | SolveOptions | SolverConstructor,
-  options?: SolveOptions
-): { activeSolver: Solver; activeOptions: SolverOptions } {
-  if (isSolverInstance(solverOrOptions)) {
-    const { solver: _ignored, ...rest } = options || {};
-    return { activeSolver: solverOrOptions, activeOptions: rest };
-  }
-  if (typeof solverOrOptions === "function") {
-    const { solver: _ignored, ...rest } = options || {};
-    return { activeSolver: new solverOrOptions(rest), activeOptions: rest };
-  }
-  if (typeof solverOrOptions === "string") {
-    const { solver: _ignored, ...rest } = options || {};
-    return { activeSolver: getSolverFn(solverOrOptions, rest), activeOptions: rest };
-  }
-  const { solver: solverChoice, ...rest } = solverOrOptions || {};
-  if (solverChoice) {
-    return { activeSolver: getSolverFn(solverChoice, rest), activeOptions: rest };
-  }
-  return { activeSolver: modelSolver || getSolverFn(), activeOptions: rest };
-}
-
 /**
  * Transpiles and executes a WaSHI documentation TypeScript/JavaScript snippet
  * in-process against the live WebAssembly modeler with an isolated lexical
@@ -132,6 +101,7 @@ export async function runWashiSnippet(
   rawCode: string,
   options: SnippetRunOptions = {}
 ): Promise<SnippetRunResult> {
+  const defaultUseWorker = Boolean(options.defaultUseWorker) && isBrowserWebWorkerAvailable();
   const capturedLogs: string[] = [];
   const origLog = console.log;
   const origWarn = console.warn;
@@ -358,11 +328,12 @@ export async function runWashiSnippet(
       // are captured before yielding to async solver warmup.
       let rawPromise: Promise<T>;
       try {
-        const { activeSolver, activeOptions } = resolveActiveSolverAndOptions(
+        const { activeSolver, activeOptions } = resolveSolverAndOptionsWithWorkerDefault(
           modelInstance.solver,
           Modeler.getSolver,
           solverOrOptions,
-          options
+          options,
+          defaultUseWorker
         );
         const wrappedSolver = wrapSolverWithWarmup(activeSolver);
         rawPromise = invoke(wrappedSolver, activeOptions);

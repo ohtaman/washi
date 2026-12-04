@@ -16,6 +16,7 @@ import {
   type TranslationDict,
 } from "./i18n.js";
 import { initTheme } from "./theme.js";
+import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.js";
 
 function getGroupLabel(group: PresetGroup): string {
   switch (group) {
@@ -380,7 +381,9 @@ export function initApp() {
     if (unsatCoreBox) unsatCoreBox.style.display = "none";
 
     try {
-      const result = await executeModelCode(codeTextarea.value);
+      const result = await executeModelCode(codeTextarea.value, {
+        defaultUseWorker: isBrowserWebWorkerAvailable(),
+      });
 
       if (!result.success) {
         currentModel = null;
@@ -644,7 +647,9 @@ export function initApp() {
   runBtn.addEventListener("click", runOptimization);
 
   genLpBtn.addEventListener("click", async () => {
-    const result = await executeModelCode(codeTextarea.value);
+    const result = await executeModelCode(codeTextarea.value, {
+      defaultUseWorker: isBrowserWebWorkerAvailable(),
+    });
     if (result.model) {
       try {
         lpOutput.textContent = result.model.toLpString();

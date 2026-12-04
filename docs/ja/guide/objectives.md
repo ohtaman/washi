@@ -60,7 +60,7 @@ const status = await m.solve({
 | `presolve` | `"on"` \| `"off"` \| `"choose"` | `"choose"` | 前処理（Presolve）の動作モード。 |
 | `relax` | `boolean` | `false` | 整数・バイナリ変数を連続変数に緩和した LP 緩和を解きます（`m.relax()` と同等）。HiGHS・GLPK で対応。 |
 | `outputFlag` / `verbose` | `boolean` | `false` | ソルバーの内部ログ出力の有効化（HiGHS は `outputFlag`、GLPK は `verbose`）。 |
-| `useWorker` | `boolean` | ブラウザ: `true` / Node.js: `false` | ブラウザでの HiGHS・Pumpkin の Web Worker 実行。メインスレッド実行時は `false`。Node.js では省略するか `false` を指定（明示的な `true` はエラー）。 |
+| `useWorker` | `boolean` | `false` | `true` を指定するとブラウザの Web Worker で HiGHS・Pumpkin を実行。既定（`false`）は呼び出し元スレッドで実行。Node.js や Web Worker 非対応環境で `true` を指定するとエラー。 |
 | `wasmUrl` | `string` | 自動解決 | ブラウザ環境で `highs.wasm` や `pumpkin.wasm` を読み込むカスタム URL。 |
 | `signal` | `AbortSignal` | `undefined` | キャンセル用の `AbortSignal`（`AbortController.signal`）。バックエンドごとの対応状況は後述を参照。 |
 | `onProgress` | `(e: SolveProgressEvent) => void` | `undefined` | 求解中の進捗スナップショットを受け取るコールバック。 |
@@ -158,8 +158,8 @@ console.log("解の有無:", m.hasPrimalSolution);      // 暫定解が存在す
 
 > [!NOTE]
 > **バックエンドごとの `AbortSignal` の挙動**:
-> - **非同期の即時中断**: ブラウザの Web Worker（`useWorker: true`）で HiGHS または Pumpkin を実行している場合、`abort()` を呼ぶと Worker を即座に終了します。
-> - **協調的な途中中断**: Node.js やブラウザのメインスレッド（`useWorker: false`）でも、HiGHS は `onProgress` コールバック内の `abort()` 呼び出し経由で、Pumpkin は探索チェックポイントおよび `onProgress` 経由で実行中の求解を中断できます。
+> - **非同期の即時中断**: ブラウザで Web Worker を有効化（`useWorker: true`）して HiGHS または Pumpkin を実行している場合、`abort()` を呼ぶと Worker を即座に終了します。
+> - **協調的な途中中断**: 既定の呼び出し元スレッド実行（`useWorker: false`、Node.js やブラウザのメインスレッド）でも、HiGHS は `onProgress` コールバック内の `abort()` 呼び出し経由で、Pumpkin は探索チェックポイントおよび `onProgress` 経由で実行中の求解を中断できます。
 > - **開始前のみの中断**: GLPK と Z3 では、`AbortSignal` は求解の開始前にのみ確認されます。
 
 ### `SolveProgressEvent` のフィールド

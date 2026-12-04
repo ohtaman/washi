@@ -3,6 +3,7 @@ import { HighsSolver } from "../../../../src/modeler/solvers/highs.js";
 import { PumpkinSolver } from "../../../../src/modeler/solvers/pumpkin.js";
 import { GLPKSolver, registerGLPKSolver } from "../../../../src/modeler/solvers/glpk.js";
 import { Z3Solver, registerZ3Solver } from "../../../../src/modeler/solvers/z3.js";
+import { resolveSolverAndOptionsWithWorkerDefault } from "../../../../src/modeler/solvers/browser-worker.js";
 
 registerGLPKSolver();
 registerZ3Solver();
@@ -15,10 +16,18 @@ export interface ExecutionResult {
   runTime?: number;
 }
 
+export interface ExecuteModelCodeOptions {
+  defaultUseWorker?: boolean;
+}
+
 /**
  * Execute user JavaScript code inside the browser with the HiGHS Web Modeler environment
  */
-export async function executeModelCode(code: string): Promise<ExecutionResult> {
+export async function executeModelCode(
+  code: string,
+  options: ExecuteModelCodeOptions = {}
+): Promise<ExecutionResult> {
+  const defaultUseWorker = options.defaultUseWorker ?? false;
   const logs: string[] = [];
   const originalLog = console.log;
   const originalWarn = console.warn;
@@ -64,6 +73,34 @@ export async function executeModelCode(code: string): Promise<ExecutionResult> {
       constructor(...args: any[]) {
         super(...args);
         modelsCreated.push(this);
+      }
+
+      override async solve(
+        solverOrOptions?: Parameters<Modeler.Model["solve"]>[0],
+        solveOptions?: Parameters<Modeler.Model["solve"]>[1]
+      ) {
+        const { activeSolver, activeOptions } = resolveSolverAndOptionsWithWorkerDefault(
+          this.solver,
+          Modeler.getSolver,
+          solverOrOptions,
+          solveOptions,
+          defaultUseWorker
+        );
+        return super.solve(activeSolver, activeOptions);
+      }
+
+      override async check(
+        solverOrOptions?: Parameters<Modeler.Model["check"]>[0],
+        checkOptions?: Parameters<Modeler.Model["check"]>[1]
+      ) {
+        const { activeSolver, activeOptions } = resolveSolverAndOptionsWithWorkerDefault(
+          this.solver,
+          Modeler.getSolver,
+          solverOrOptions,
+          checkOptions,
+          defaultUseWorker
+        );
+        return super.check(activeSolver, activeOptions);
       }
     }
 

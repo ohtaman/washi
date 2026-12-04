@@ -15,6 +15,7 @@ import { solveTitanPack } from "./solver.ts";
 import enCatalog from "./locales/en.json";
 import jaCatalog from "./locales/ja.json";
 import zhCatalog from "./locales/zh.json";
+import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.ts";
 
 export type TitanLang = "en" | "ja" | "zh";
 
@@ -644,11 +645,15 @@ function init() {
       const puzzleSnapshot = currentPuzzle;
       try {
         // Respect currently placed parts first; if they form a dead-end, solve from an empty board.
-        let solveResult = await solveTitanPack(puzzleSnapshot, placedParts);
+        let solveResult = await solveTitanPack(puzzleSnapshot, placedParts, {
+          useWorker: isBrowserWebWorkerAvailable(),
+        });
         if (stageNumSnapshot !== currentStageNum) return;
 
         if (!solveResult.verified) {
-          solveResult = await solveTitanPack(puzzleSnapshot, []);
+          solveResult = await solveTitanPack(puzzleSnapshot, [], {
+            useWorker: isBrowserWebWorkerAvailable(),
+          });
           if (stageNumSnapshot !== currentStageNum) return;
         }
 

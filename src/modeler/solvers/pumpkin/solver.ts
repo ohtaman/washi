@@ -14,7 +14,8 @@ import type {
   SolverOptions,
   SolverResult,
 } from "../types.js";
-import { loadPumpkinRuntime, shouldUseWorker } from "./loader.js";
+import { assertBrowserWebWorkerAvailable } from "../browser-worker.js";
+import { loadPumpkinRuntime } from "./loader.js";
 import {
   getSharedPumpkinWorkerClient,
   type PumpkinCheckResponsePayload,
@@ -894,10 +895,11 @@ export class PumpkinSolver implements Solver {
       timeLimitMs,
     });
 
-    const useWorker = mergedOptions.useWorker ?? shouldUseWorker();
+    const useWorker = mergedOptions.useWorker === true;
     let payload: PumpkinCheckResponsePayload;
 
     if (useWorker) {
+      assertBrowserWebWorkerAvailable();
       const client = getSharedPumpkinWorkerClient();
       payload = await client.check(
         { requestJson, wasmUrl: overrideWasmUrl },
@@ -1017,7 +1019,7 @@ export class PumpkinSolver implements Solver {
       timeLimitMs,
     });
 
-    const useWorker = mergedOptions.useWorker ?? shouldUseWorker();
+    const useWorker = mergedOptions.useWorker === true;
     const userOnProgress = mergedOptions.onProgress;
     let progressCount = 0;
     const trackedOnProgress = userOnProgress
@@ -1030,6 +1032,7 @@ export class PumpkinSolver implements Solver {
     let payload: PumpkinSolveResponsePayload;
 
     if (useWorker) {
+      assertBrowserWebWorkerAvailable();
       const client = getSharedPumpkinWorkerClient();
       payload = await client.solve(
         { requestJson, wasmUrl: overrideWasmUrl },

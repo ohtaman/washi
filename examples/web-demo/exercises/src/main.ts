@@ -8,6 +8,7 @@ import { applySolverStatusToVerdict } from "./problems/judge-helpers.js";
 import { CHAPTERS, PROBLEMS, getProblemById } from "./problems/registry.js";
 import { runHighspyExerciseCode, type PyodideRunPhase } from "./runner/pyodide-runner.js";
 import { runWashiExerciseCode } from "./runner/washi-runner.js";
+import { isBrowserWebWorkerAvailable } from "../../../../src/modeler/solvers/browser-worker.js";
 import {
   clearAllSolved,
   clearDraft,
@@ -160,7 +161,12 @@ export class ExercisesApp {
 
   constructor(root: HTMLElement, deps: ExercisesAppDeps = {}) {
     this.root = root;
-    this.runWashi = deps.runWashi ?? runWashiExerciseCode;
+    this.runWashi =
+      deps.runWashi ??
+      ((code, inputs) =>
+        runWashiExerciseCode(code, inputs, {
+          defaultUseWorker: isBrowserWebWorkerAvailable(),
+        }));
     this.runPulp = deps.runPulp ?? runHighspyExerciseCode;
     this.locale = detectInitialLocale();
     this.progress = loadProgress();

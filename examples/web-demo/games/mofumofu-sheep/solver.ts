@@ -177,7 +177,8 @@ export function evaluatePasture(stage: StagePuzzle, fences: FenceGrid): PastureE
  */
 export async function solveOptimalPasture(
   stage: StagePuzzle,
-  requiredFences: readonly CellCoord[] = []
+  requiredFences: readonly CellCoord[] = [],
+  options?: { useWorker?: boolean }
 ): Promise<OptimalPastureResult> {
   const startTime = performance.now();
   const rows = stage.grid.length;
@@ -339,7 +340,9 @@ export async function solveOptimalPasture(
 
   model.objective(maximize(sum(objectiveTerms)));
 
-  const status = await model.solve();
+  const status = await model.solve(
+    options?.useWorker !== undefined ? { useWorker: options.useWorker } : undefined
+  );
   const solveTimeMs = Math.max(1, Math.round(performance.now() - startTime));
 
   if (status !== "Optimal" && !model.hasPrimalSolution) {
@@ -498,9 +501,10 @@ export function computeCellSize(
 export async function diagnoseAndSuggestFenceHint(
   stage: StagePuzzle,
   currentFences: FenceGrid,
-  cachedOptimal?: OptimalPastureResult | null
+  cachedOptimal?: OptimalPastureResult | null,
+  options?: { useWorker?: boolean }
 ): Promise<HintDiagnosis> {
-  const baseOpt = selectVerifiedOptimal(cachedOptimal) ?? (await solveOptimalPasture(stage));
+  const baseOpt = selectVerifiedOptimal(cachedOptimal) ?? (await solveOptimalPasture(stage, [], options));
   const rows = stage.grid.length;
   const cols = stage.grid[0]?.length ?? 0;
 
@@ -531,7 +535,7 @@ export async function diagnoseAndSuggestFenceHint(
   }
 
   // Solve with all currently placed fences locked in
-  const lockedSolve = await solveOptimalPasture(stage, placedCells);
+  const lockedSolve = await solveOptimalPasture(stage, placedCells, options);
 
   if (
     lockedSolve.status === "Optimal" &&

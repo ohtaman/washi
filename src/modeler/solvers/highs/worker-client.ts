@@ -1,4 +1,8 @@
 import type { SolveOptions, SolveProgressEvent } from "../../types.js";
+import {
+  assertBrowserWebWorkerAvailable,
+  isBrowserWebWorkerAvailable,
+} from "../browser-worker.js";
 import { latchDefaultWasmSource, peekLatchedDefaultWasmSource } from "../embedded-wasm.js";
 import {
   getHighs,
@@ -168,16 +172,6 @@ function terminateActiveWorkerAndRedispatch(): void {
   }
 }
 
-function isBrowserWebWorkerAvailable(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof Worker !== "undefined" &&
-    // z3-built.js assigns node:worker_threads.Worker onto global.Worker in Node.js;
-    // avoid treating it as a browser Web Worker when window is polyfilled (e.g. jsdom/SSR).
-    typeof (Worker as { prototype?: { unref?: unknown } })?.prototype?.unref !== "function"
-  );
-}
-
 function getWorker(): Worker | null {
   if (!isBrowserWebWorkerAvailable()) {
     return null;
@@ -284,30 +278,6 @@ function getWorker(): Worker | null {
   return workerInstance;
 }
 
-function shouldUseWorker(options: SolveOptions & { useWorker?: boolean }): boolean {
-  const effectiveOrigin =
-    typeof window !== "undefined"
-      ? typeof window.origin === "string"
-        ? window.origin
-        : window.location?.origin
-      : undefined;
-  return (
-    options.useWorker ??
-    (typeof window !== "undefined" &&
-      effectiveOrigin !== "null" &&
-      !effectiveOrigin?.startsWith("file:"))
-  );
-}
-
-function resolveWorkerForOptions(options: SolveOptions & { useWorker?: boolean }): Worker | null {
-  if (options.useWorker === true && !isBrowserWebWorkerAvailable()) {
-    throw new Error(
-      "[WaSHI] Web Worker execution was requested (useWorker: true), but browser Web Workers are unavailable in this environment."
-    );
-  }
-  return shouldUseWorker(options) ? getWorker() : null;
-}
-
 async function resolveHighsWorkerTarget(
   options: SolveOptions & { useWorker?: boolean },
   latchIfUnlatched: boolean
@@ -367,17 +337,22 @@ function sanitizeWorkerOptions(
 }
 
 /**
- * Returns whether the target HiGHS runtime (active Web Worker or main thread)
+ * Returns whether the target HiGHS runtime (calling thread by default, or active Web Worker when `useWorker: true`)
  * is already warmed and ready without triggering worker creation or WASM loads.
  */
 export async function isHighsWarmed(
   options: SolveOptions & { useWorker?: boolean } = {}
 ): Promise<boolean> {
-  if (options.useWorker === true && !isBrowserWebWorkerAvailable()) {
-    return false;
+  if (options.useWorker !== undefined && typeof options.useWorker !== "boolean") {
+    throw new Error(
+      `Invalid HiGHS option "useWorker": expected boolean, got ${typeof options.useWorker}.`
+    );
   }
-  if (!shouldUseWorker(options) || !isBrowserWebWorkerAvailable()) {
+  if (options.useWorker !== true) {
     return isHighsCached(options);
+  }
+  if (!isBrowserWebWorkerAvailable()) {
+    return false;
   }
   if (!workerInstance || !warmedWorker || warmedWorker !== workerInstance) {
     return false;
@@ -413,8 +388,8 @@ function attachAbortHandler(
 }
 
 /**
- * Pre-initialize the HiGHS WebAssembly runtime (inside the active Web Worker when used,
- * or on the main thread otherwise) so subsequent solve calls avoid cold WASM loading latency.
+ * Pre-initialize the HiGHS WebAssembly runtime (on the calling thread by default,
+ * or inside the active Web Worker when `useWorker: true`) so subsequent solve calls avoid cold WASM loading latency.
  */
 export async function warmupHighs(
   options: SolveOptions & { useWorker?: boolean } = {}
@@ -425,14 +400,7 @@ export async function warmupHighs(
     return { cached: false };
   }
 
-  const target = await resolveHighsWorkerTarget(options, true);
-  if (signal?.aborted) {
-    return { cached: false };
-  }
-
-  const worker = resolveWorkerForOptions(options);
-
-  if (!worker) {
+  if (options.useWorker !== true) {
     const cached = await isHighsCached(options);
     if (cached || signal?.aborted) {
       return { cached };
@@ -469,6 +437,18 @@ export async function warmupHighs(
     return { cached };
   }
 
+  assertBrowserWebWorkerAvailable();
+  const target = await resolveHighsWorkerTarget(options, true);
+  if (signal?.aborted) {
+    return { cached: false };
+  }
+
+  const worker = getWorker();
+  if (!worker) {
+    assertBrowserWebWorkerAvailable();
+    return { cached: false };
+  }
+
   if (warmedWorker === worker && warmedWorkerTarget === target.targetKey) {
     return { cached: true };
   }
@@ -496,8 +476,8 @@ export async function warmupHighs(
 }
 
 /**
- * Solve an LP model using a Web Worker if supported and requested,
- * falling back to the main thread WASM solver otherwise.
+ * Solve an LP model using the calling-thread WASM solver by default (`useWorker: false`),
+ * or a browser Web Worker when `{ useWorker: true }` is explicitly requested.
  */
 export async function solveLp(
   lpString: string,
@@ -511,6 +491,11 @@ export async function solveLp(
     };
   }
 
+  if (options.useWorker !== true) {
+    return solveLpWithHighs(lpString, options);
+  }
+
+  assertBrowserWebWorkerAvailable();
   // Resolve before creating the worker so a fast load error cannot precede registration.
   const target = await resolveHighsWorkerTarget(options, true);
   if (options.signal?.aborted) {
@@ -520,9 +505,9 @@ export async function solveLp(
     };
   }
 
-  const worker = resolveWorkerForOptions(options);
-
+  const worker = getWorker();
   if (!worker) {
+    assertBrowserWebWorkerAvailable();
     return solveLpWithHighs(lpString, options);
   }
 
