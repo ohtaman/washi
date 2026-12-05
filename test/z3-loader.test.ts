@@ -225,7 +225,7 @@ describe("Z3 Asset Loader & Probe", () => {
     it("falls back to fetch + eval when running in a Module Web Worker where importScripts throws TypeError", async () => {
       vi.stubGlobal("document", undefined);
       vi.stubGlobal("importScripts", () => {
-        throw new TypeError("Module scripts don't support importScripts().");
+        throw new TypeError("Not supported in module worker");
       });
       const fetchMock = vi.fn().mockResolvedValue(
         new Response("globalThis.initZ3 = function mockInitZ3() { return 'ok'; };", {

@@ -373,8 +373,8 @@ export async function ensureInitZ3Loaded(jsUrl: string): Promise<any> {
       (globalThis as any).importScripts(jsUrl);
     } catch (err) {
       // Module Web Workers expose `importScripts` on WorkerGlobalScope, but calling it throws
-      // `TypeError: Module scripts don't support importScripts()`. Fetch & indirect-eval instead.
-      if (err instanceof TypeError && /importScripts/i.test(err.message)) {
+      // `TypeError` per the HTML spec (whereas load/syntax errors throw DOMException / SyntaxError).
+      if (err instanceof TypeError) {
         const res = await fetch(jsUrl);
         if (!res.ok) {
           throw new Error(
