@@ -89,7 +89,7 @@ Because the modeler (JS/TS) and bundled solvers (WebAssembly) execute entirely o
 
 In both browsers and Node.js, **HiGHS** and **Pumpkin** default to `useWorker: false` (executing on the calling thread). This lets `LP`, `MIP`, `QP`, and `CP` solves run out of the box under strict CSP (`worker-src 'none'`), `file://`, and sandboxed iframes without Worker setup.
 
-Pass `{ useWorker: true }` in interactive browser UIs when you want background Web Worker execution so long solves do not block rendering, UI callbacks repaint live on `onProgress`, and `AbortSignal` can terminate an active solve immediately (throws in Node.js or when browser Web Workers are unavailable):
+Pass `{ useWorker: true }` in interactive browser UIs when you want background Web Worker execution so long solves do not block rendering, UI callbacks repaint live on `onProgress`, and `AbortSignal` can terminate an active solve immediately (throws in Node.js or when browser Web Workers are unavailable). On cross-origin CDN builds, `{ useWorker: true }` automatically bridges Workers with a small ES module `Blob` bootstrap:
 
 ```typescript
 await m.solve({ useWorker: true });
@@ -158,7 +158,7 @@ In `tauri.conf.json`, default calling-thread execution only needs `'wasm-unsafe-
 {
   "app": {
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
     }
   }
 }
@@ -243,16 +243,11 @@ For single-file HTML pages, CodePen, or JSFiddle, load `washi.min.js` via a clas
 </html>
 ```
 
-### Cross-Origin CDN Workers
-
-On standard `http://` and `https://` origins, browsers block direct `new Worker("https://cdn...")` calls. WaSHI automatically bridges cross-origin CDN workers with a small ES module `Blob` bootstrap.
-
 ### Opening Local `.html` Files Directly (`file://`)
 
 | Scenario | Behavior & Requirement |
 | --- | --- |
 | **CDN scripts** | Loading `washi.min.js` from an HTTPS CDN includes both HiGHS and Pumpkin and works by double-clicking a local `.html` file (`file://`) with no local server. |
-| **Calling-thread default (`useWorker: false`)** | Across all origins—including `file://` pages and sandboxed `<iframe>` embeds without `allow-same-origin` (`window.origin === "null"`)—WaSHI runs HiGHS and Pumpkin on the calling thread by default. |
 | **Self-hosted `.wasm` & Z3** | Local `.wasm` files require `http://` or `https://` because browsers block `fetch()` on `file://`. Z3 also requires Cross-Origin Isolation (see below). |
 | **Offline single-file HTML + npm libs** | To bundle `@ohtaman/washi` (HiGHS & Pumpkin) alongside third-party npm packages into one zero-network `index.html` for `file://`, follow [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) inside the `washi` Agent Skill. |
 
@@ -283,12 +278,12 @@ Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a comp
 
 ### 3. CSP-Restricted Pages Without `fetch()` (`connect-src 'none'`) {#csp-fetch-free}
 
-Hosted AI sandboxes—such as **Claude.ai Artifacts** (both edit views and published share links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow scripts from CDNs (`script-src`) while blocking `.wasm` `fetch()` (`connect-src 'none'`) and blocking Web Workers (`worker-src`). In these environments, default HiGHS and Pumpkin initialization fails because standard bundles fetch `.wasm` files (even though calling-thread execution already avoids Web Workers).
+Hosted AI sandboxes—such as **Claude.ai Artifacts** (both edit views and published share links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow scripts from CDNs (`script-src`) while blocking `.wasm` `fetch()` (`connect-src 'none'`). In these environments, default HiGHS and Pumpkin initialization fails because standard bundles fetch `.wasm` files.
 
 Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setter calls are required. Each inline pack contains no `import` or `export` statements, so the exact same file works in both ESM and classic `<script>` mode, and default loaders never reference it:
 
 ```html
-<!-- Option A (Recommended): ESM (<script type="module">) on calling thread (default) -->
+<!-- Option A (Recommended): ESM (<script type="module">) -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
   import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
@@ -300,7 +295,7 @@ Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtam
   m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
   m.constraint(expr`${x} + 2 * ${y} <= 40`);
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
-  await m.solve({ timeLimit: 5 }); // Works across all supported AI sandboxes (useWorker: false by default)
+  await m.solve({ timeLimit: 5 }); // Works across all supported AI sandboxes
 </script>
 
 <!-- Option B: Classic <script> (prefer Option A in dynamically injected sandboxes) -->
@@ -323,24 +318,20 @@ Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtam
 
 #### Hosted AI Sandbox Compatibility (Empirically Verified)
 
-| Environment | `fetch(.wasm)` | `*-inline.js` (default calling thread) | `{ useWorker: true }` | Recommended Setup |
+| Environment | `fetch(.wasm)` | `*-inline.js` | `{ useWorker: true }` | Recommended Setup |
 | --- | :---: | :---: | :---: | --- |
-| **Claude.ai Artifacts** *(edit & published links)* | Blocked | Works *(ESM & Classic)* | Blocked | Option A (ESM + `*-inline.js`, default calling thread) |
-| **ChatGPT Inline Visualization** *(`codex-inline-visualization-*`)* | Blocked | Works *(ESM reliable; Classic can race on cold load)* | Blocked | Option A (ESM + `*-inline.js`, default calling thread) |
-| **Codex Inline Visualization** *(`codex-sandbox://...`)* | Blocked | Works *(ESM & Classic)* | Blocked | Option A (ESM + `*-inline.js`, default calling thread) |
+| **Claude.ai Artifacts** *(edit & published links)* | Blocked | Works *(ESM & Classic)* | Blocked | Option A (ESM + `*-inline.js`) |
+| **ChatGPT Inline Visualization** *(`codex-inline-visualization-*`)* | Blocked | Works *(ESM reliable; Classic can race on cold load)* | Blocked | Option A (ESM + `*-inline.js`) |
+| **Codex Inline Visualization** *(`codex-sandbox://...`)* | Blocked | Works *(ESM & Classic)* | Blocked | Option A (ESM + `*-inline.js`) |
 | **Gemini Canvas & Google Sites** *(1-click publish)* | Works | Works *(ESM & Classic)* | Works | Option A works everywhere; `{ useWorker: true }` also works |
 | **Antigravity HTML Artifact Preview** | Blocked *(CDN blocked)* | Blocked *(CSP omits `'wasm-unsafe-eval'`)* | Blocked | Preview via local server + built-in browser or open `.html` in Chrome/Safari |
-| **Local Browser `file://`** *(Chrome / Safari)* | Works via HTTPS CDN | Works *(CDN or Vite offline bundle)* | Calling-thread default | CDN Option A or offline [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
+| **Local Browser `file://`** *(Chrome / Safari)* | Works via HTTPS CDN | Works *(CDN or Vite offline bundle)* | Blocked | CDN Option A or offline [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
 
 - **Why prefer Option A (ESM) over Option B (Classic `<script>`)**: Sandboxes that dynamically inject HTML into the DOM (such as ChatGPT inline visualizations) may evaluate inline classic `<script>` blocks before external `<script src>` downloads complete or after `window` `load` has already fired. ESM `<script type="module">` `import` statements strictly wait for all dependencies before executing.
 - **Initialization semantics**: Load `*-inline.js` before the first solver initialization (`solve()`, `check()`, or `warmup*()`). Load order between core (`washi.js` / `washi.min.js`) and `*-inline.js` does not matter before first initialization. Once a solver's default WASM source is selected on first initialization, WaSHI latches it and ignores late pack registration so main-thread and Worker behavior stay consistent.
 - **Web Worker mode**: If you opt into `{ useWorker: true }`, WaSHI transfers the embedded bytes once per Worker instance via `postMessage` so Worker startup does not call `fetch()` (requires `worker-src blob:` or same-origin Workers).
 - **GLPK & Z3**: **GLPK** (`solvers/glpk.js`) already embeds its WASM inline without `fetch()`. **Z3** requires `SharedArrayBuffer` and Cross-Origin Isolation headers (below).
-
-> [!TIP]
-> **Choosing Between Default Calling-Thread Execution and `{ useWorker: true }`**:
-> - **Keep the default (`useWorker: false`)** for quick solves, Node.js CLI/server scripts, strict CSP environments (`worker-src 'none'`), hosted AI sandboxes (Claude.ai Artifacts, ChatGPT/Codex inline visualizations), and `file://` pages. Main-thread solving shares the UI thread while running and only cancels cooperatively (`signal.aborted` before start or inside `onProgress` / Pumpkin checkpoints), so set a sensible `timeLimit` (for example, `timeLimit: 5`) and yield a frame before showing a loading spinner.
-> - **Opt into `{ useWorker: true }`** for interactive `http(s):` web apps, Vite/Next.js apps, Gemini Canvas, and Google Sites when solves may take noticeable time—Worker execution keeps the browser UI responsive, enables immediate preemptive `AbortSignal` worker termination, supports live `onProgress` UI repaints, and isolates solver crashes.
+- **Main-thread responsiveness**: Set a sensible `timeLimit` (for example, `timeLimit: 5`) and yield a frame before showing a loading spinner for non-trivial main-thread solves; pass `{ useWorker: true }` for slow interactive `http(s):` apps.
 
 ### 4. Enable Cross-Origin Isolation (Z3 Only)
 

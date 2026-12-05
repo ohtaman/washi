@@ -853,7 +853,6 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
       expect(text).toContain("pumpkin-inline.js");
       expect(text).toContain("references/single-html.md");
       expect(text).not.toContain("skills/washi-single-html/SKILL.md");
-      expect(text).toContain("useWorker: false");
       expect(text).toContain("useWorker: true");
       expect(text).toContain("'wasm-unsafe-eval'");
       expect(text).toContain("./runtimes.md");

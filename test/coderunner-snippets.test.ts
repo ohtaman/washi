@@ -995,7 +995,8 @@ describe("CodeRunner documentation snippets syntax validity", () => {
     ]) {
       const md = fs.readFileSync(path.resolve(process.cwd(), relDoc), "utf-8");
       expect(md).toContain("file://");
-      expect(md).toContain('window.origin === "null"');
+      expect(md).toContain("useWorker: false");
+      expect(md).toContain("useWorker: true");
       expect(md).toContain("Tauri");
       expect(md).toContain("Capacitor");
       expect(md).toContain("PWA");

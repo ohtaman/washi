@@ -133,7 +133,7 @@ npm install @ohtaman/washi
 
 ### 托管 AI 预览与即时链接分享（`*-inline.js` + ESM）
 
-通过 **ESM（`<script type="module">`）** 加载自注册内联 WASM 包（`solvers/highs-inline.js` 与 `solvers/pumpkin-inline.js`）并配合 `{ timeLimit: 5 }`，借助 WaSHI 默认的调用线程执行模式（`useWorker: false`），可同时绕过 `connect-src 'none'`（禁止 `fetch()` `.wasm`）与 `worker-src`（禁止 Web Worker）的限制，在 **Claude.ai Artifacts**、**ChatGPT / Codex 内联可视化**、**Gemini Canvas** 与 **Google Sites** 上统一稳定运行：
+通过 **ESM（`<script type="module">`）** 加载自注册内联 WASM 包（`solvers/highs-inline.js` 与 `solvers/pumpkin-inline.js`）并配合 `{ timeLimit: 5 }`，可在 **Claude.ai Artifacts**、**ChatGPT / Codex 内联可视化**、**Gemini Canvas** 与 **Google Sites** 上避开 `connect-src 'none'` 对 `.wasm` `fetch()` 的拦截并稳定运行：
 
 ```text
 请使用 @ohtaman/washi 的 ESM（<script type="module">）与内联 WASM 包创建一个自包含单文件 HTML 优化应用，确保在托管 AI 沙箱中不发生任何 .wasm fetch() 请求：
@@ -144,9 +144,9 @@ npm install @ohtaman/washi
 ```
 
 **各平台实测分享方式**：
-- **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（`*-inline.js` + 默认调用线程执行）；可直接分享发布链接或下载 `.html` 文件。
-- **Gemini Canvas**：默认调用线程执行（`useWorker: false`）与 `{ useWorker: true }` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
-- **ChatGPT 与 Codex**：内联可视化均已实测通过（`*-inline.js` + 默认调用线程执行；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
+- **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（`*-inline.js`）；可直接分享发布链接或下载 `.html` 文件。
+- **Gemini Canvas**：默认调用线程执行与 `{ useWorker: true }` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
+- **ChatGPT 与 Codex**：内联可视化均已实测通过（`*-inline.js`；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
 - **Antigravity**：内置 HTML 工件预览的 CSP 缺少 `'wasm-unsafe-eval'`，无法在预览窗格中编译 WebAssembly；请通过本地服务器配合内置浏览器预览，或直接在 Chrome/Safari 中打开导出的 `.html` 文件。
 
 ### 零服务器单文件 `.html` 工具（双击 `file://` 运行与零网络离线打包）
@@ -168,18 +168,14 @@ npm install @ohtaman/washi
 - 在无头 Chromium 中通过 file:// 打开 dist/index.html，确认零外部 HTTP 请求且零控制台报错。
 ```
 
-**`file://` 与 `useWorker` 运行要点**：由于所有来源下默认均在调用线程执行（`useWorker: false`），从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
-
-> [!TIP]
-> **何时保持默认调用线程执行与何时启用 `{ useWorker: true }`**:
-> 在禁止 Web Worker 的沙箱（Claude Artifacts、ChatGPT/Codex 内联可视化）、轻量求解与离线 `file://` 构建中，请保持默认的调用线程执行（`useWorker: false`，并配合 `timeLimit` 防止长时卡顿）。在常规 `http(s):` Web 应用、Gemini Canvas 与 Google Sites 中，若需避免长时求解卡顿界面、支持 `AbortSignal` 立即终止求解、支持 `onProgress` 实时重绘并隔离崩溃，请显式传入 `{ useWorker: true }`。
+**`file://` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；在常规 `http(s):` 应用中若需在后台执行耗时求解以免阻塞界面，可传入 `{ useWorker: true }`。详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
 
 ### 离线桌面端与移动端应用（Vite + Tauri / Capacitor / PWA）
 
 ```text
 请将这个 Vite + TypeScript 的 @ohtaman/washi 应用封装为离线运行的桌面端/移动端应用，使用内置 HiGHS（或 { solver: "pumpkin" }），无需后端服务器，也无需本地编译原生求解器。
 - 所有求解计算均通过 @ohtaman/washi 在客户端本地完成。
-- 配置内容安全策略（CSP）以允许 WebAssembly 编译（在 script-src 中加入 'wasm-unsafe-eval'）与 Web Worker（worker-src 'self' blob:）。
+- 配置内容安全策略（CSP）以允许 WebAssembly 编译（在 script-src 中加入 'wasm-unsafe-eval'），仅在使用 { useWorker: true } 时还需允许 Web Worker（worker-src 'self' blob:）。
 ```
 
 **WebView 部署要点**：标准 Vite 构建会将所用求解器的 `.wasm` 打包为静态资源，可在 Tauri、Capacitor 与 PWA 中离线运行。请在 `CSP` 的 `script-src` 中加入 `'wasm-unsafe-eval'`（使用 Web Worker 时同时配置 `worker-src 'self' blob:`）；`tauri.conf.json` 示例请参阅[运行时环境与部署配置](./runtimes.md)。

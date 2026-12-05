@@ -133,7 +133,7 @@ CLI スクリプトでの定式化と検証が完了したら—あるいは AI 
 
 ### ホスト型 AI プレビュー＆即時 URL 共有（`*-inline.js`＋ESM）
 
-自己登録型のインライン WASM パック（`solvers/highs-inline.js`・`solvers/pumpkin-inline.js`）を **ESM（`<script type="module">`）** と `{ timeLimit: 5 }` で組み合わせると、WaSHI の既定である呼び出し元スレッド実行（`useWorker: false`）により **Claude.ai Artifacts**、**ChatGPT / Codex インライン可視化**、**Gemini Canvas**、**Google Sites** のすべてで `.wasm` の `fetch()` 制限（`connect-src 'none'`）と Web Worker 制限（`worker-src`）の両方を回避して動作します：
+自己登録型のインライン WASM パック（`solvers/highs-inline.js`・`solvers/pumpkin-inline.js`）を **ESM（`<script type="module">`）** と `{ timeLimit: 5 }` で組み合わせると、**Claude.ai Artifacts**、**ChatGPT / Codex インライン可視化**、**Gemini Canvas**、**Google Sites** のすべてで `.wasm` の `fetch()` 制限（`connect-src 'none'`）を回避して動作します：
 
 ```text
 @ohtaman/washi を ESM（<script type="module">）とインライン WASM パックで読み込み、ホスト型 AI サンドボックス内で .wasm の fetch() を一切行わずに動く単一 HTML の最適化アプリを作成してください。
@@ -144,9 +144,9 @@ CLI スクリプトでの定式化と検証が完了したら—あるいは AI 
 ```
 
 **環境別の共有手順（実機確認済み）**:
-- **Claude.ai Artifacts**: 編集画面と **Publish / Share** 公開リンクの両方で動作確認済み（`*-inline.js`＋既定のメインスレッド実行）。公開 URL をそのまま共有するか、`.html` をダウンロードして配布します。
-- **Gemini Canvas**: 既定のメインスレッド実行（`useWorker: false`）と `{ useWorker: true }` の両方で動作確認済み。ワンクリックで **Google Sites** に登録して公開 URL をそのまま共有するか、HTML コードをコピーして配布します。
-- **ChatGPT・Codex**: インライン可視化で動作確認済み（`*-inline.js`＋既定のメインスレッド実行。動的注入時の競合を避けるため通常 `<script>` より ESM `<script type="module">` を推奨）。生成された `.html` を保存・コピーしてファイル配布または静的ホスティングへ公開します。
+- **Claude.ai Artifacts**: 編集画面と **Publish / Share** 公開リンクの両方で動作確認済み（`*-inline.js`）。公開 URL をそのまま共有するか、`.html` をダウンロードして配布します。
+- **Gemini Canvas**: 既定のメインスレッド実行と `{ useWorker: true }` の両方で動作確認済み。ワンクリックで **Google Sites** に登録して公開 URL をそのまま共有するか、HTML コードをコピーして配布します。
+- **ChatGPT・Codex**: インライン可視化で動作確認済み（`*-inline.js`。動的注入時の競合を避けるため通常 `<script>` より ESM `<script type="module">` を推奨）。生成された `.html` を保存・コピーしてファイル配布または静的ホスティングへ公開します。
 - **Antigravity**: 内蔵の HTML アーティファクトプレビューは CSP に `'wasm-unsafe-eval'` がなく WebAssembly をコンパイルできません。ローカルサーバー＋内蔵ブラウザで確認するか、書き出した `.html` を Chrome / Safari で開いて共有します。
 
 ### サーバー不要の単一 `.html` ツール（`file://` ダブルクリック・完全オフライン対応）
@@ -168,18 +168,14 @@ skills/washi/references/single-html.md（または node_modules/@ohtaman/washi/s
 - ヘッドレス Chromium で dist/index.html を file:// から開き、外部 HTTP リクエスト 0 件・コンソールエラー 0 件で求解できることを確認すること。
 ```
 
-**`file://` と `useWorker` の要点**: HTTPS CDN から読み込む `washi.min.js` は既定の呼び出し元スレッド実行（`useWorker: false`）により `file://` でもそのまま動作します。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
-
-> [!TIP]
-> **既定のメインスレッド実行と `{ useWorker: true }` の使い分け**:
-> Worker が禁止されたサンドボックス（Claude Artifacts、ChatGPT/Codex インライン可視化）、軽量な求解、オフライン `file://` 構成では **既定の呼び出し元スレッド実行（`useWorker: false`）**（あわせて `timeLimit` 指定推奨）をそのまま使ってください。通常の `http(s):` Web アプリ・Gemini Canvas・Google Sites で長時間の求解による UI フリーズを防ぎ、`AbortSignal` 即時キャンセルや `onProgress` リアルタイム描画・クラッシュ隔離を使いたい場合は明示的に `{ useWorker: true }` を指定してください。
+**`file://` 運用の要点**: HTTPS CDN から読み込む `washi.min.js` は `file://` でもそのまま動作します。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。通常の `http(s):` アプリで重い最適化による UI フリーズを避けたい場合は `{ useWorker: true }` を指定してください。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
 
 ### オフラインのデスクトップ・モバイルアプリ（Vite + Tauri / Capacitor / PWA）
 
 ```text
 この Vite + TypeScript の @ohtaman/washi アプリを、バックエンドサーバーや外部ソルバーのインストールを使わずオフラインで動作するデスクトップ / モバイルアプリとして構成してください（同梱の HiGHS または { solver: "pumpkin" } を使用）。
 - ソルバー実行はすべて @ohtaman/washi によるクライアント内完結とすること。
-- Content Security Policy で WebAssembly のコンパイル（script-src に 'wasm-unsafe-eval'）および Web Worker（worker-src 'self' blob:）を許可すること。
+- Content Security Policy で WebAssembly のコンパイル（script-src に 'wasm-unsafe-eval'）を許可し、{ useWorker: true } を使う場合のみ Web Worker（worker-src 'self' blob:）も許可すること。
 ```
 
 **WebView 構成の要点**: 標準の Vite ビルドは利用するソルバーの `.wasm` を静的アセットとして同梱し、Tauri・Capacitor・PWA でオフライン動作します。`CSP` の `script-src` に `'wasm-unsafe-eval'`（Web Worker 利用時は `worker-src 'self' blob:` も）を指定してください。`tauri.conf.json` の設定例は [ランタイム環境とデプロイ構成](./runtimes.md) を参照してください。

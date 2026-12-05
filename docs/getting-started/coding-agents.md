@@ -133,7 +133,7 @@ Once a CLI script produces verified results—or directly inside an AI HTML prev
 
 ### Hosted AI Previews & Instant URL Sharing (`*-inline.js` + ESM)
 
-Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `solvers/pumpkin-inline.js`) via **ESM (`<script type="module">`)** with `{ timeLimit: 5 }`. Because WaSHI runs on the calling thread by default (`useWorker: false`), this single pattern works without `connect-src 'none'` `.wasm` `fetch()` or `worker-src` Worker allowance across **Claude.ai Artifacts**, **ChatGPT / Codex inline visualizations**, **Gemini Canvas**, and **Google Sites**:
+Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `solvers/pumpkin-inline.js`) via **ESM (`<script type="module">`)** with `{ timeLimit: 5 }`. This single pattern avoids `connect-src 'none'` `.wasm` `fetch()` blocks across **Claude.ai Artifacts**, **ChatGPT / Codex inline visualizations**, **Gemini Canvas**, and **Google Sites**:
 
 ```text
 Create a self-contained single-file HTML optimization app using @ohtaman/washi via ESM (<script type="module">) and inline WASM packs so it runs with zero .wasm fetch() calls inside hosted AI sandboxes:
@@ -144,9 +144,9 @@ Create a self-contained single-file HTML optimization app using @ohtaman/washi v
 ```
 
 **Verified sharing workflows by platform**:
-- **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js` with default calling-thread execution); share the published URL directly or download the `.html` file.
-- **Gemini Canvas**: Verified with both default calling-thread execution (`useWorker: false`) and `{ useWorker: true }`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
-- **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js` with default calling-thread execution; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
+- **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js`); share the published URL directly or download the `.html` file.
+- **Gemini Canvas**: Verified with both the default calling-thread mode and `{ useWorker: true }`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
+- **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js`; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
 - **Antigravity**: The built-in HTML artifact preview omits `'wasm-unsafe-eval'` from its CSP (so WebAssembly cannot compile inside the preview pane); preview via a local server in the built-in browser or open the exported `.html` in Chrome/Safari.
 
 ### Zero-Server Single-File `.html` Tool (`file://` Double-Click & Zero-Network Offline)
@@ -168,18 +168,14 @@ Read skills/washi/references/single-html.md (or node_modules/@ohtaman/washi/skil
 - Verify that dist/index.html runs over file:// in headless Chromium with zero external HTTP requests and zero console errors.
 ```
 
-**`file://` & `useWorker` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://` because calling-thread execution (`useWorker: false`) is the default across all origins. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
-
-> [!TIP]
-> **When to keep default calling-thread execution vs. opting into `{ useWorker: true }`**:
-> Keep the default (`useWorker: false`, paired with a `timeLimit` guardrail) in Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations), quick solves, and offline `file://` builds. On normal `http(s):` interactive web apps, Gemini Canvas, and Google Sites, pass `{ useWorker: true }` when you want background solving so long solves never freeze the UI, support immediate `AbortSignal` termination, repaint `onProgress` live, and isolate crashes.
+**`file://` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation. Pass `{ useWorker: true }` in interactive `http(s):` apps when long solves should run off the UI thread; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
 
 ### Offline Desktop & Mobile Apps (Vite + Tauri / Capacitor / PWA)
 
 ```text
 Wrap this Vite + TypeScript @ohtaman/washi application as an offline desktop/mobile app using bundled HiGHS (or { solver: "pumpkin" }) with zero backend server and zero native solver compilation.
 - Keep all solver execution client-side via @ohtaman/washi.
-- Configure Content Security Policy to allow WebAssembly compilation ('wasm-unsafe-eval' in script-src) and Web Workers (worker-src 'self' blob:).
+- Configure Content Security Policy to allow WebAssembly compilation ('wasm-unsafe-eval' in script-src) and, only if using { useWorker: true }, Web Workers (worker-src 'self' blob:).
 ```
 
 **WebView notes**: Standard Vite builds bundle your solver `.wasm` assets for offline execution in Tauri, Capacitor, and PWAs. Allow `'wasm-unsafe-eval'` in `script-src` (plus `worker-src 'self' blob:` for Web Workers); see [Runtime Environments](./runtimes.md) for a `tauri.conf.json` example.

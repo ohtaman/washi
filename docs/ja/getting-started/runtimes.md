@@ -89,7 +89,7 @@ export async function runOptimization() {
 
 ブラウザ・Node.js の双方で、**HiGHS** と **Pumpkin** は既定で呼び出し元スレッド上（`useWorker: false`）で実行されます。そのため、厳格な CSP（`worker-src 'none'`）、`file://`、サンドボックス化された iframe でも設定なしで `LP`・`MIP`・`QP`・`CP` をそのまま解けます。
 
-インタラクティブな Web UI で長時間の求解による画面フリーズを防ぎたい場合や、求解途中の `AbortSignal` 即時強制終了・`onProgress` リアルタイム描画を有効にしたい場合は `{ useWorker: true }` を指定してブラウザ Web Worker を有効化します（Node.js や Web Worker 非対応環境で指定するとエラーになります）：
+インタラクティブな Web UI で長時間の求解による画面フリーズを防ぎたい場合や、求解途中の `AbortSignal` 即時強制終了・`onProgress` リアルタイム描画を有効にしたい場合は `{ useWorker: true }` を指定してブラウザ Web Worker を有効化します（Node.js や Web Worker 非対応環境で指定するとエラーになります）。クロスオリジン CDN で `{ useWorker: true }` を指定した場合も、WaSHI が軽量な ES モジュール `Blob` URL を自動仲介して Worker を起動します：
 
 ```typescript
 await m.solve({ useWorker: true });
@@ -158,7 +158,7 @@ export default function OptimizerComponent() {
 {
   "app": {
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
     }
   }
 }
@@ -243,16 +243,11 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
 </html>
 ```
 
-### クロスオリジン CDN での Worker 起動
-
-通常の `http://`・`https://` オリジンでは、クロスオリジン URL を直接指定した `new Worker("https://cdn...")` はブロックされます。WaSHI は ES モジュールを読み込む軽量な `Blob` URL を仲介して、クロスオリジン CDN の Worker を自動起動します。
-
 ### ローカル `.html` ファイルの直接起動（`file://`）
 
 | シナリオ | 動作と前提条件 |
 | --- | --- |
 | **CDN スクリプト** | HTTPS CDN から読み込む `washi.min.js` には HiGHS と Pumpkin の両方が含まれており、ローカル `.html` ファイルをダブルクリックして `file://` で開くだけで、サーバーなしに動作します。 |
-| **呼び出し元スレッドが既定（`useWorker: false`）** | `file://` ページや `allow-same-origin` なしのサンドボックス `<iframe>`（`window.origin === "null"`）を含むすべてのオリジンで、HiGHS と Pumpkin は既定でメインスレッド実行されます。 |
 | **セルフホスト `.wasm` と Z3** | ローカル `.wasm` をセルフホストする場合、`file://` では `fetch()` がブロックされるため `http://` または `https://` で配信する必要があります。Z3 には後述の Cross-Origin Isolation 要件も必要です。 |
 | **単一オフライン HTML + npm ライブラリ** | `@ohtaman/washi`（HiGHS・Pumpkin）とサードパーティ npm ライブラリを 1 つのゼロネットワーク `index.html`（`file://` 対応）にまとめる場合は、`washi` スキル内の [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) を参照してください。 |
 
@@ -283,12 +278,12 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 
 ### 3. `fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`） {#csp-fetch-free}
 
-**Claude.ai Artifacts**（編集画面および公開共有リンク）、**ChatGPT インライン可視化**、**Codex インライン可視化**などのホスト型 AI サンドボックスでは、CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()`（`connect-src 'none'`）と Web Worker（`worker-src`）がブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します（実行自体は既定でメインスレッドのため Worker 制限には抵触しません）。
+**Claude.ai Artifacts**（編集画面および公開共有リンク）、**ChatGPT インライン可視化**、**Codex インライン可視化**などのホスト型 AI サンドボックスでは、CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()`（`connect-src 'none'`）がブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します。
 
 この場合は、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline`、および `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`）を最初の `solve()`・`check()`・`warmup*()` の**前に**読み込んでください。手動の base64 デコードや setter 呼び出しは不要です。各インラインパックには `import` / `export` が含まれないため、同一ファイルを ESM と通常の `<script>` タグの両方でそのまま利用でき、通常のバンドラーや Node.js 利用者のバンドルサイズも増えません：
 
 ```html
-<!-- 方法 A（推奨）: ESM (<script type="module">) + 既定のメインスレッド実行 -->
+<!-- 方法 A（推奨）: ESM (<script type="module">) -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
   import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
@@ -300,7 +295,7 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
   m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
   m.constraint(expr`${x} + 2 * ${y} <= 40`);
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
-  await m.solve({ timeLimit: 5 }); // 対応する全 AI サンドボックスで動作（既定で useWorker: false）
+  await m.solve({ timeLimit: 5 }); // 対応する全 AI サンドボックスで動作
 </script>
 
 <!-- 方法 B: 通常の <script> タグ（動的注入されるサンドボックスでは方法 A を優先） -->
@@ -323,24 +318,20 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 
 #### ホスト型 AI サンドボックス互換性（実機確認済み）
 
-| 環境 | `fetch(.wasm)` | `*-inline.js`（既定のメインスレッド） | `{ useWorker: true }` | 推奨構成 |
+| 環境 | `fetch(.wasm)` | `*-inline.js` | `{ useWorker: true }` | 推奨構成 |
 | --- | :---: | :---: | :---: | --- |
-| **Claude.ai Artifacts**（編集・公開リンク） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`、既定のメインスレッド） |
-| **ChatGPT インライン可視化**（`codex-inline-visualization-*`） | 不可 | 動作（ESM 安定・Classic は初回競合あり） | 不可 | 方法 A（ESM + `*-inline.js`、既定のメインスレッド） |
-| **Codex インライン可視化**（`codex-sandbox://...`） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`、既定のメインスレッド） |
+| **Claude.ai Artifacts**（編集・公開リンク） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`） |
+| **ChatGPT インライン可視化**（`codex-inline-visualization-*`） | 不可 | 動作（ESM 安定・Classic は初回競合あり） | 不可 | 方法 A（ESM + `*-inline.js`） |
+| **Codex インライン可視化**（`codex-sandbox://...`） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`） |
 | **Gemini Canvas / Google Sites**（ワンクリック公開） | 動作 | 動作（ESM・Classic 両対応） | 動作 | 方法 A は共通動作・`{ useWorker: true }` も利用可 |
 | **Antigravity HTML アーティファクトプレビュー** | 不可（CDN 遮断） | 不可（CSP に `'wasm-unsafe-eval'` なし） | 不可 | ローカルサーバー＋内蔵ブラウザ、または Chrome/Safari で `.html` を開く |
-| **ローカルブラウザ `file://`**（Chrome / Safari） | HTTPS CDN 経由で動作 | 動作（CDN 版 / Vite オフライン版） | 既定メインスレッド | CDN 方法 A、または [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
+| **ローカルブラウザ `file://`**（Chrome / Safari） | HTTPS CDN 経由で動作 | 動作（CDN 版 / Vite オフライン版） | 不可 | CDN 方法 A、または [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
 
 - **方法 A（ESM）を方法 B（通常 `<script>`）より推奨する理由**: HTML を動的に DOM へ注入するサンドボックス（ChatGPT インライン可視化など）では、外部 `<script src>` のダウンロード完了前に後続のインライン `<script>` が実行されたり、`window` の `load` イベントを逃したりすることがあります。ESM の `import` はすべての依存モジュールの読み込み完了を待ってから実行されるため安定します。
 - **初期化セマンティクス**: 最初のソルバー初期化（`solve()`・`check()`・`warmup*()`）より前に `*-inline.js` を読み込んでください。初回初期化前であれば、コア（`washi.js` / `washi.min.js`）と `*-inline.js` の読み込み順序は問いません。一度既定の WASM ソースが確定するとその選択が固定され、後から読み込んだパックへの動的切り替えは行われません（メインスレッドと Worker の挙動を一致させるため）。
 - **Web Worker モードの動作**: `{ useWorker: true }` を有効にした場合、埋め込み済みバイト列は Worker インスタンスごとに 1 回だけ `postMessage` で渡されるため、Worker 側でも `fetch()` は発生しません（`worker-src blob:` または同一オリジン Worker が必要）。
 - **GLPK と Z3**: **GLPK**（`solvers/glpk.js`）はすでに WASM を内蔵しており `fetch()` 不要で動作します。**Z3** は `SharedArrayBuffer` と Cross-Origin Isolation ヘッダー（次項）が必要です。
-
-> [!TIP]
-> **既定のメインスレッド実行と `{ useWorker: true }` の使い分け**:
-> - **既定の呼び出し元スレッド実行（`useWorker: false`）をそのまま使う場面**: 軽量な求解、Node.js の CLI・サーバー処理、厳格な CSP（`worker-src 'none'`）、ホスト型 AI サンドボックス（Claude.ai Artifacts、ChatGPT/Codex インライン可視化）、`file://` 直開き。メインスレッド実行中は画面描画やクリックがブロックされ、途中キャンセルは協調的（開始前の `signal.aborted` または `onProgress` / Pumpkin チェックポイント）に限られるため、妥当な `timeLimit`（例：`timeLimit: 5`）を指定し、スピナー表示後に 1 フレーム譲ってから求解を開始してください。
-> - **`{ useWorker: true }` をオプトインする場面**: 通常の `http(s):` Web アプリ・Vite/Next.js・Gemini Canvas・Google Sites で比較的重い最適化を扱うとき。Worker 実行により UI フリーズを防ぎ、`AbortSignal` による即時強制終了、`onProgress` のリアルタイム再描画、クラッシュ隔離が有効になります。
+- **メインスレッド実行時の応答性**: 時間がかかるモデルをメインスレッドで解く場合は、妥当な `timeLimit`（例：`timeLimit: 5`）を指定してスピナー表示後に 1 フレーム譲ってから求解を開始し、長時間の UI フリーズを避けたい `http(s):` アプリでは `{ useWorker: true }` を指定してください。
 
 ### 4. Cross-Origin Isolation を有効化する（Z3 利用時のみ）
 

@@ -20,7 +20,7 @@ A standard `vite-plugin-singlefile` build already inlines JS modules, CSS, web f
   - WaSHI decomposition (`benders`, `dantzigWolfe`), `m.verify()`, and arbitrary third-party npm packages
 - **Unsupported in single-file offline HTML**:
   - **Z3** (`@ohtaman/washi/solvers/z3`): Requires `SharedArrayBuffer` pthreads, which demand a secure context (`https://` or `localhost`) and `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` (`COOP`/`COEP`) response headers. Z3 cannot run over `file://` or in a single headerless HTML file.
-  - **GLPK** (`glpk.js`): Optional peer dependency not bundled by default; exclude it in offline single-file builds unless you intentionally install and inline `glpk.js` (`{ useWorker: false }`).
+  - **GLPK** (`glpk.js`): Optional peer dependency not bundled by default; exclude it in offline single-file builds unless you intentionally install and inline `glpk.js`.
 
 ## Project Setup
 
@@ -132,9 +132,9 @@ export function washiSingleHtmlWasmPlugin(options = {}) {
         case "pumpkin-assets":
           return "export function getBundledPumpkinWasmUrl() { return ''; }\n";
         case "highs-worker-factory":
-          return "export function createHighsWorker() { throw new Error('Workers are disabled in single-file offline builds; pass { useWorker: false }.'); }\n";
+          return "export function createHighsWorker() { throw new Error('Workers are disabled in single-file offline builds; omit useWorker or pass { useWorker: false }.'); }\n";
         case "pumpkin-worker-factory":
-          return "export function createPumpkinWorker() { throw new Error('Workers are disabled in single-file offline builds; pass { useWorker: false }.'); }\n";
+          return "export function createPumpkinWorker() { throw new Error('Workers are disabled in single-file offline builds; omit useWorker or pass { useWorker: false }.'); }\n";
         case "highs-node-runtime":
           return "export async function loadNodeHighs() { throw new Error('Node runtime is unavailable in browser builds.'); }\n";
         case "pumpkin-node-runtime":
@@ -286,9 +286,9 @@ export function hydrateOfflineWashiSolvers(
 }
 ```
 
-## Step 4: Model, Solve on Calling Thread (`useWorker: false` default), and Verify
+## Step 4: Model, Solve, and Verify
 
-Always call `await hydrateOfflineWashiSolvers(...)` once before solving, use calling-thread execution (the default `useWorker: false`; passing `{ useWorker: true }` is blocked in single-file offline builds), and assert `m.verify().valid` (never hardcode solver answers in UI state). Because calling-thread execution runs on the browser main thread, set a sensible `timeLimit` (e.g. `{ timeLimit: 5 }`) for non-trivial MIP/CP models so the UI does not appear frozen and always yields a frame before displaying loading indicators:
+Always call `await hydrateOfflineWashiSolvers(...)` once before solving, do not pass `{ useWorker: true }` (Workers are disabled in single-file offline builds), and assert `m.verify().valid` (never hardcode solver answers in UI state). Because solving runs on the browser main thread, set a sensible `timeLimit` (e.g. `{ timeLimit: 5 }`) for non-trivial MIP/CP models so the UI does not appear frozen and always yields a frame before displaying loading indicators:
 
 ```ts
 import katex from "katex";

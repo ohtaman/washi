@@ -218,7 +218,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **厳格な CSP による単一 HTML 環境（`connect-src 'none'`）**: CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()` がブロックされる環境では、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方にそのまま対応）を最初の `solve()` / `check()` 前に読み込むだけで動作します（base64 デコードや setter 呼び出し不要）。標準がメインスレッド実行のため、明示的に `{ useWorker: true }` を指定しない限り Worker や `blob:` の CSP 許可も不要です。詳細は[実行環境とデプロイガイド](https://washi.ohtaman.dev/ja/getting-started/runtimes#csp-fetch-free)を参照してください。
+> **厳格な CSP による単一 HTML 環境（`connect-src 'none'`）**: CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()` がブロックされる環境では、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方にそのまま対応）を最初の `solve()` / `check()` 前に読み込むだけで動作します（base64 デコードや setter 呼び出し不要）。詳細は[実行環境とデプロイガイド](https://washi.ohtaman.dev/ja/getting-started/runtimes#csp-fetch-free)を参照してください。
 
 > [!NOTE]
 > **ブラウザでの Z3 利用**: Z3 の WebAssembly は `SharedArrayBuffer` を使用するため、**Secure Context**（`HTTPS` または `localhost`）と Cross-Origin Isolation ヘッダー（`Cross-Origin-Opener-Policy: same-origin` および `Cross-Origin-Embedder-Policy: require-corp`）が必要です。詳細は [Cross-Origin Isolation 設定](https://washi.ohtaman.dev/ja/getting-started/cross-origin) および [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md) を参照してください。**HiGHS**・**Pumpkin**・**GLPK** はこれらのヘッダーなしで動作します。
