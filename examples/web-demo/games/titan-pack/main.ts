@@ -644,11 +644,15 @@ function init() {
       const puzzleSnapshot = currentPuzzle;
       try {
         // Respect currently placed parts first; if they form a dead-end, solve from an empty board.
-        let solveResult = await solveTitanPack(puzzleSnapshot, placedParts);
+        let solveResult = await solveTitanPack(puzzleSnapshot, placedParts, {
+          useWorker: true,
+        });
         if (stageNumSnapshot !== currentStageNum) return;
 
         if (!solveResult.verified) {
-          solveResult = await solveTitanPack(puzzleSnapshot, []);
+          solveResult = await solveTitanPack(puzzleSnapshot, [], {
+            useWorker: true,
+          });
           if (stageNumSnapshot !== currentStageNum) return;
         }
 

@@ -843,6 +843,7 @@ try {
     try {
       const cdn = await serve(path.join(packageRoot, "dist/browser"));
       const cdnIsolated = await serve(path.join(packageRoot, "dist/browser"), true);
+      const libCdn = await serve(path.join(packageRoot, "dist/lib"));
       await mkdir(path.join(fixture, "pages"));
       const cases = [
         ["vite", viteRoot, null], ["webpack", webpackRoot, null],
@@ -873,7 +874,7 @@ try {
 
       // Test effective window.origin vs location.origin across file://, URL-loaded sandbox, srcdoc sandbox, and inherited about:blank iframes
       const originSuiteBody = `
-        const runOriginSuite = async (api, expectMode) => {
+        const runOriginSuite = async (api, expectMode, solveOpts) => {
           const { Model, expr, maximize } = api;
           if (expectMode === "file") {
             if (window.location.protocol !== "file:" || window.origin !== "null") {
@@ -908,7 +909,7 @@ try {
             m.objective(maximize(expr\`30 * \${x} + 50 * \${y}\`));
             m.constraint(expr\`\${x} + 2 * \${y} <= 40\`, "wood");
             m.constraint(expr\`2 * \${x} + \${y} <= 50\`, "labor");
-            const status = await m.solve();
+            const status = await (solveOpts === undefined ? m.solve() : m.solve(solveOpts));
             if (!m.verify().valid) {
               throw new Error("Expected valid primal solution");
             }
@@ -916,7 +917,7 @@ try {
             const z = diag.continuous("z", { lb: 0, ub: 10 });
             diag.constraint(expr\`\${z} >= 8\`, "min_req");
             diag.constraint(expr\`\${z} <= 3\`, "max_cap");
-            const checkRes = await diag.check();
+            const checkRes = await (solveOpts === undefined ? diag.check() : diag.check(solveOpts));
             return {
               status,
               objective: m.objectiveValue,
@@ -1036,7 +1037,7 @@ try {
       assertOriginSuiteResult(srcdocSbOutcome.data, false);
       console.log("PASS Chromium: srcdoc sandbox='allow-scripts' iframe (opaque window.origin -> main thread)");
 
-      // 3. Same-origin about:blank iframe (location.origin is "null", effective window.origin is inherited HTTP -> uses Worker)
+      // 3. Same-origin about:blank iframe (location.origin is "null", effective window.origin is inherited HTTP: defaults to calling thread, supports explicit { useWorker: true })
       await cp(path.join(packageRoot, "dist/browser"), path.join(fixture, "pages", "same-origin"), { recursive: true });
       for (const [blankLabel, scriptSrc] of [
         ["cross-origin CDN", `${cdn}/factory/washi.min.js`],
@@ -1050,7 +1051,7 @@ try {
           s1.src = src;
           s1.onload = () => {
             const s2 = doc.createElement("script");
-            s2.textContent = `${bodyCode}; runOriginSuite(Washi, "inherited-blank").then(window.__done, window.__fail);`;
+            s2.textContent = `${bodyCode}; (async () => ({ defaultRes: await runOriginSuite(Washi, "inherited-blank"), workerRes: await runOriginSuite(Washi, "inherited-blank", { useWorker: true }) }))().then(window.__done, window.__fail);`;
             f.contentWindow.__done = (data) => resolve({ ok: true, data });
             f.contentWindow.__fail = (err) => resolve({ ok: false, error: String(err && err.message || err) });
             doc.body.appendChild(s2);
@@ -1059,8 +1060,9 @@ try {
           doc.head.appendChild(s1);
         }), { src: scriptSrc, bodyCode: originSuiteBody }));
         assert.equal(blankOutcome.ok, true, blankOutcome.error || `about:blank (${blankLabel}) solve failed`);
-        assertOriginSuiteResult(blankOutcome.data, true);
-        console.log(`PASS Chromium: inherited-origin about:blank iframe (${blankLabel}) preserves Web Worker execution`);
+        assertOriginSuiteResult(blankOutcome.data.defaultRes, false);
+        assertOriginSuiteResult(blankOutcome.data.workerRes, true);
+        console.log(`PASS Chromium: inherited-origin about:blank iframe (${blankLabel}) defaults to calling thread and supports explicit { useWorker: true }`);
       }
 
       assert.deepEqual(sbBlocked, []);
@@ -1251,38 +1253,56 @@ try {
       const cspRunnerFn = `async (washiApi, workerModes) => {
         const results = [];
         for (const useWorker of workerModes) {
-          const mh = new washiApi.Model("CspHighs");
-          const x = mh.integer("x", { lb: 0 });
-          const y = mh.integer("y", { lb: 0 });
-          mh.objective(washiApi.maximize(washiApi.expr\\\`30 * \\\${x} + 50 * \\\${y}\\\`));
-          mh.constraint(washiApi.expr\\\`\\\${x} + 2 * \\\${y} <= 40\\\`);
-          mh.constraint(washiApi.expr\\\`2 * \\\${x} + \\\${y} <= 50\\\`);
-          const hStatus = await mh.solve({ useWorker });
+          let workersCreated = 0;
+          const NativeWorker = window.Worker;
+          if (typeof NativeWorker === "function") {
+            window.Worker = class extends NativeWorker {
+              constructor(...args) {
+                workersCreated++;
+                super(...args);
+              }
+            };
+          }
+          try {
+            const opt = useWorker === undefined ? undefined : { useWorker };
+            const mh = new washiApi.Model("CspHighs");
+            const x = mh.integer("x", { lb: 0 });
+            const y = mh.integer("y", { lb: 0 });
+            mh.objective(washiApi.maximize(washiApi.expr\\\`30 * \\\${x} + 50 * \\\${y}\\\`));
+            mh.constraint(washiApi.expr\\\`\\\${x} + 2 * \\\${y} <= 40\\\`);
+            mh.constraint(washiApi.expr\\\`2 * \\\${x} + \\\${y} <= 50\\\`);
+            const hStatus = await (opt === undefined ? mh.solve() : mh.solve(opt));
 
-          const mp = new washiApi.Model("CspPumpkin", { solver: "pumpkin" });
-          const px = mp.integer("px", { lb: 0, ub: 10 });
-          mp.constraint(washiApi.expr\\\`\\\${px} <= 6\\\`);
-          mp.objective(washiApi.maximize(washiApi.expr\\\`10 * \\\${px}\\\`));
-          const pStatus = await mp.solve({ useWorker });
+            const mp = new washiApi.Model("CspPumpkin", { solver: "pumpkin" });
+            const px = mp.integer("px", { lb: 0, ub: 10 });
+            mp.constraint(washiApi.expr\\\`\\\${px} <= 6\\\`);
+            mp.objective(washiApi.maximize(washiApi.expr\\\`10 * \\\${px}\\\`));
+            const pStatus = await (opt === undefined ? mp.solve() : mp.solve(opt));
 
-          const mc = new washiApi.Model("CspPumpkinCheck", { solver: "pumpkin" });
-          const a = mc.bool("a");
-          mc.constraint(a, "must_a");
-          mc.constraint(a.not(), "forbid_a");
-          const pChk = await mc.check({ useWorker });
+            const mc = new washiApi.Model("CspPumpkinCheck", { solver: "pumpkin" });
+            const a = mc.bool("a");
+            mc.constraint(a, "must_a");
+            mc.constraint(a.not(), "forbid_a");
+            const pChk = await (opt === undefined ? mc.check() : mc.check(opt));
 
-          results.push({
-            useWorker,
-            hStatus,
-            hObj: mh.objectiveValue,
-            hx: x.value,
-            hy: y.value,
-            pStatus,
-            pObj: mp.objectiveValue,
-            px: px.value,
-            pCheckStatus: pChk.status,
-            pUnsatCore: pChk.unsatCore,
-          });
+            results.push({
+              useWorker,
+              workersCreated,
+              hStatus,
+              hObj: mh.objectiveValue,
+              hx: x.value,
+              hy: y.value,
+              pStatus,
+              pObj: mp.objectiveValue,
+              px: px.value,
+              pCheckStatus: pChk.status,
+              pUnsatCore: pChk.unsatCore,
+            });
+          } finally {
+            if (typeof NativeWorker === "function") {
+              window.Worker = NativeWorker;
+            }
+          }
         }
         return results;
       }`;
@@ -1299,38 +1319,41 @@ try {
 
       const cspTestScenarios = [
         {
-          label: "ESM core-first (main-thread + worker)",
+          label: "ESM core-first (default + main-thread + worker)",
           csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
-          workerModes: [false, true],
+          workerModes: [undefined, false, true],
           forbidBlobs: false,
+          forbidWasmRequests: true,
           html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
             const base = "${cdn}/factory/";
             const washi = await import(base + "washi.js");
             await import(base + "solvers/highs-inline.js");
             await import(base + "solvers/pumpkin-inline.js");
             const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-            window.runStrictCspInline = () => run(washi, [false, true]);
+            window.runStrictCspInline = () => run(washi, [undefined, false, true]);
           </script></body></html>`,
         },
         {
-          label: "ESM pack-first (main-thread + worker)",
+          label: "ESM pack-first (default + main-thread + worker)",
           csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
-          workerModes: [false, true],
+          workerModes: [undefined, false, true],
           forbidBlobs: false,
+          forbidWasmRequests: true,
           html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
             const base = "${cdn}/factory/";
             await import(base + "solvers/highs-inline.js");
             await import(base + "solvers/pumpkin-inline.js");
             const washi = await import(base + "washi.js");
             const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-            window.runStrictCspInline = () => run(washi, [false, true]);
+            window.runStrictCspInline = () => run(washi, [undefined, false, true]);
           </script></body></html>`,
         },
         {
           label: "Classic <script> core-first ultra-strict (connect-src 'none', worker-src 'none')",
           csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
-          workerModes: [false],
+          workerModes: [undefined, false],
           forbidBlobs: true,
+          forbidWasmRequests: true,
           html: `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/washi.min.js"></script>
@@ -1338,15 +1361,16 @@ try {
             <script src="${cdn}/factory/solvers/pumpkin-inline.js"></script>
             <script>
               const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-              window.runStrictCspInline = () => run(window.Washi, [false]);
+              window.runStrictCspInline = () => run(window.Washi, [undefined, false]);
             </script>
           </body></html>`,
         },
         {
           label: "Classic <script> pack-first ultra-strict (connect-src 'none', worker-src 'none')",
           csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
-          workerModes: [false],
+          workerModes: [undefined, false],
           forbidBlobs: true,
+          forbidWasmRequests: true,
           html: `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/solvers/highs-inline.js"></script>
@@ -1354,7 +1378,7 @@ try {
             <script src="${cdn}/factory/washi.min.js"></script>
             <script>
               const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-              window.runStrictCspInline = () => run(window.Washi, [false]);
+              window.runStrictCspInline = () => run(window.Washi, [undefined, false]);
             </script>
           </body></html>`,
         },
@@ -1363,6 +1387,7 @@ try {
           csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
           workerModes: [true],
           forbidBlobs: false,
+          forbidWasmRequests: true,
           html: `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/washi.min.js"></script>
@@ -1371,6 +1396,45 @@ try {
             <script>
               const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
               window.runStrictCspInline = () => run(window.Washi, [true]);
+            </script>
+          </body></html>`,
+        },
+        {
+          label: "dist/lib/washi.js zero-option under worker-src 'none'",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${libCdn}; connect-src ${libCdn}; worker-src 'none'`,
+          workerModes: [undefined],
+          forbidBlobs: true,
+          forbidWasmRequests: false,
+          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+            const washi = await import("${libCdn}/factory/washi.js");
+            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+            window.runStrictCspInline = () => run(washi, [undefined]);
+          </script></body></html>`,
+        },
+        {
+          label: "dist/browser/washi.js zero-option under worker-src 'none'",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
+          workerModes: [undefined],
+          forbidBlobs: true,
+          forbidWasmRequests: false,
+          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+            const washi = await import("${cdn}/factory/washi.js");
+            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+            window.runStrictCspInline = () => run(washi, [undefined]);
+          </script></body></html>`,
+        },
+        {
+          label: "dist/browser/washi.min.js zero-option under worker-src 'none'",
+          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
+          workerModes: [undefined],
+          forbidBlobs: true,
+          forbidWasmRequests: false,
+          html: `<!doctype html><html><body>
+            <script>${cspTrackScript}</script>
+            <script src="${cdn}/factory/washi.min.js"></script>
+            <script>
+              const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+              window.runStrictCspInline = () => run(window.Washi, [undefined]);
             </script>
           </body></html>`,
         },
@@ -1411,6 +1475,11 @@ try {
         const cspViolations = await cspPage.evaluate(() => window.__cspViolations);
         assert.equal(cspOutcomes.length, scenario.workerModes.length);
         for (const r of cspOutcomes) {
+          if (r.useWorker === true) {
+            assert(r.workersCreated >= 1, `[${scenario.label}] Expected Web Worker construction, got ${r.workersCreated}`);
+          } else {
+            assert.equal(r.workersCreated, 0, `[${scenario.label}] Unexpected Web Worker construction: ${r.workersCreated}`);
+          }
           assert.equal(r.hStatus, "Optimal");
           assert.equal(r.hObj, 1100);
           assert.equal(r.hx, 20);
@@ -1421,11 +1490,13 @@ try {
           assert.equal(r.pCheckStatus, "Unsat");
           assert(r.pUnsatCore?.includes("must_a") && r.pUnsatCore?.includes("forbid_a"));
         }
-        assert.deepEqual(
-          cspWasmRequests,
-          [],
-          `[${scenario.label}] Unexpected .wasm requests: ${JSON.stringify(cspWasmRequests)}`
-        );
+        if (scenario.forbidWasmRequests) {
+          assert.deepEqual(
+            cspWasmRequests,
+            [],
+            `[${scenario.label}] Unexpected .wasm requests: ${JSON.stringify(cspWasmRequests)}`
+          );
+        }
         assert.deepEqual(
           cspViolations,
           [],

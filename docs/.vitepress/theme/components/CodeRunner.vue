@@ -3,9 +3,9 @@ import { ref, computed, onMounted } from "vue";
 import { useData } from "vitepress";
 import {
   formatSnippetStatus,
-  runWashiSnippet,
   type SnippetRunPhase,
 } from "../utils/runSnippet";
+import { runWashiSnippetInWorker } from "../utils/snippet-worker-client";
 import { useComponentTranslations } from "../locales/index";
 
 const props = defineProps<{
@@ -55,7 +55,7 @@ async function runSlotCode() {
       await new Promise((r) => setTimeout(r, 120));
     }
 
-    const res = await runWashiSnippet(rawCode, {
+    const res = await runWashiSnippetInWorker(rawCode, {
       onPhase: (phase) => {
         runPhase.value = phase;
       },

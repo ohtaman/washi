@@ -197,7 +197,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 
 ## 🌐 Browser & Web Worker Usage
 
-- **Bundlers (Vite / webpack 5)**: `import { Model } from "@ohtaman/washi"` works out of the box. On standard browser origins (`http://` / `https://`), **HiGHS** and **Pumpkin** run in dedicated Web Workers by default (opaque origins such as `file://` default to `{ useWorker: false }`, and you can pass `{ useWorker: false }` explicitly for main-thread execution).
+- **Bundlers (Vite / webpack 5)**: `import { Model } from "@ohtaman/washi"` works out of the box. In both browsers and Node.js, **HiGHS** and **Pumpkin** run on the calling thread by default (`useWorker: false`) so `file://`, CSP-restricted environments, and sandboxed iframes work without configuration; pass `{ useWorker: true }` in browsers to offload long solves to a Web Worker.
 - **Standalone ESM / Script Tag / CDN**: Serve `dist/browser/` (including `solvers/highs.wasm`, `solvers/pumpkin.wasm`, and worker chunks) or load from a CDN. `washi.js` and `washi.min.js` both include HiGHS and Pumpkin out of the box.
 
 ```html
@@ -218,7 +218,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **CSP-restricted single-file pages (`connect-src 'none'`)**: If your host allows CDN scripts (`script-src`) but blocks `.wasm` `fetch()`, load the self-registering inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable as either an ES module `import` or a classic `<script>` tag) before your first `solve()` / `check()` call, with no base64 decoding or setter boilerplate. Pass `{ useWorker: false }` if Workers/`blob:` are blocked. See the [Runtime Environments & Deployment Guide](https://washi.ohtaman.dev/getting-started/runtimes#csp-fetch-free).
+> **CSP-restricted single-file pages (`connect-src 'none'`)**: If your host allows CDN scripts (`script-src`) but blocks `.wasm` `fetch()`, load the self-registering inline WASM packs (`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — usable as either an ES module `import` or a classic `<script>` tag) before your first `solve()` / `check()` call, with no base64 decoding or setter boilerplate. See the [Runtime Environments & Deployment Guide](https://washi.ohtaman.dev/getting-started/runtimes#csp-fetch-free).
 
 > [!NOTE]
 > **Z3 in the Browser**: Because Z3's WebAssembly build uses `SharedArrayBuffer`, browsers require a **Secure Context** (`HTTPS` or `localhost`) and Cross-Origin Isolation headers (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`). See the [Cross-Origin Isolation Guide](https://washi.ohtaman.dev/getting-started/cross-origin) and [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md). **HiGHS**, **Pumpkin**, and **GLPK** work without Cross-Origin Isolation headers.

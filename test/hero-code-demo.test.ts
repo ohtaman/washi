@@ -711,7 +711,7 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         const x = m.continuous("x", { lb: 0, ub: 5 });
         m.objective(maximize(x));
         const ac = new AbortController();
-        const solvePromise = m.solve({ signal: ac.signal });
+        const solvePromise = m.solve({ useWorker: true, signal: ac.signal });
         setTimeout(() => ac.abort(), 20);
         const status = await solvePromise;
         console.log("aborted_status:", status, m.terminationStatus);
@@ -759,7 +759,7 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         const x = m.integer("x", { lb: 0, ub: 5 });
         m.objective(maximize(x));
         const ac = new AbortController();
-        const solvePromise = m.solve({ signal: ac.signal });
+        const solvePromise = m.solve({ useWorker: true, signal: ac.signal });
         setTimeout(() => ac.abort(), 20);
         const status = await solvePromise;
         console.log("aborted_status:", status, m.terminationStatus);
@@ -847,8 +847,10 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         "./heroExamples": HeroExamples,
         "./heroExamples.data": { data: mockHighlighted },
         "../utils/runSnippet": {
-          runWashiSnippet: runSnippetMock,
           formatSnippetStatus,
+        },
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: runSnippetMock,
         },
         "../locales/index": LocalesModule,
       }
@@ -1008,6 +1010,9 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
           },
         },
         "../utils/runSnippet": RunSnippetModule,
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: RunSnippetModule.runWashiSnippet,
+        },
         "../locales/index": LocalesModule,
       }
     );
@@ -1040,8 +1045,10 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         vue: Vue,
         vitepress: { useData: () => ({ lang: ref("en-US") }) },
         "../utils/runSnippet": {
-          runWashiSnippet: runSnippetMock,
           formatSnippetStatus,
+        },
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: runSnippetMock,
         },
         "../locales/index": LocalesModule,
       }

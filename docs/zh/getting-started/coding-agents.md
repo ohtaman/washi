@@ -133,20 +133,20 @@ npm install @ohtaman/washi
 
 ### 托管 AI 预览与即时链接分享（`*-inline.js` + ESM）
 
-通过 **ESM（`<script type="module">`）** 加载自注册内联 WASM 包（`solvers/highs-inline.js` 与 `solvers/pumpkin-inline.js`）并传入 `{ useWorker: false, timeLimit: 5 }`，可同时绕过 `connect-src 'none'`（禁止 `fetch()` `.wasm`）与 `worker-src`（禁止 Web Worker）的限制，在 **Claude.ai Artifacts**、**ChatGPT / Codex 内联可视化**、**Gemini Canvas** 与 **Google Sites** 上统一稳定运行：
+通过 **ESM（`<script type="module">`）** 加载自注册内联 WASM 包（`solvers/highs-inline.js` 与 `solvers/pumpkin-inline.js`）并配合 `{ timeLimit: 5 }`，可在 **Claude.ai Artifacts**、**ChatGPT / Codex 内联可视化**、**Gemini Canvas** 与 **Google Sites** 上避开 `connect-src 'none'` 对 `.wasm` `fetch()` 的拦截并稳定运行：
 
 ```text
 请使用 @ohtaman/washi 的 ESM（<script type="module">）与内联 WASM 包创建一个自包含单文件 HTML 优化应用，确保在托管 AI 沙箱中不发生任何 .wasm fetch() 请求：
 - 从 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js" 导入 Model、expr、maximize。
 - 在求解前通过副作用导入加载 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" 与 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"。
-- 在 m.solve(...) 与 m.check(...) 中传入 { useWorker: false, timeLimit: 5 }，并对所有可行解调用 m.verify() 校验。
-- 提供交互式输入控件、最优结果展示，并在不可行时通过 await m.check({ solver: "pumpkin", useWorker: false }) 诊断冲突原因。
+- 在 m.solve(...) 与 m.check(...) 中传入 { timeLimit: 5 }，并对所有可行解调用 m.verify() 校验。
+- 提供交互式输入控件、最优结果展示，并在不可行时通过 await m.check({ solver: "pumpkin" }) 诊断冲突原因。
 ```
 
 **各平台实测分享方式**：
-- **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（需使用 `*-inline.js` + `{ useWorker: false }`）；可直接分享发布链接或下载 `.html` 文件。
-- **Gemini Canvas**：`useWorker: false` 与默认 `useWorker: true` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
-- **ChatGPT 与 Codex**：内联可视化均已实测通过（需使用 `*-inline.js` + `{ useWorker: false }`；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
+- **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（`*-inline.js`）；可直接分享发布链接或下载 `.html` 文件。
+- **Gemini Canvas**：默认调用线程执行与 `{ useWorker: true }` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
+- **ChatGPT 与 Codex**：内联可视化均已实测通过（`*-inline.js`；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
 - **Antigravity**：内置 HTML 工件预览的 CSP 缺少 `'wasm-unsafe-eval'`，无法在预览窗格中编译 WebAssembly；请通过本地服务器配合内置浏览器预览，或直接在 Chrome/Safari 中打开导出的 `.html` 文件。
 
 ### 零服务器单文件 `.html` 工具（双击 `file://` 运行与零网络离线打包）
@@ -164,22 +164,18 @@ npm install @ohtaman/washi
 
 ```text
 请阅读 skills/washi/references/single-html.md（或 node_modules/@ohtaman/washi/skills/washi/references/single-html.md），使用 Vite + vite-plugin-singlefile + gzip 压缩 WASM 将该 @ohtaman/washi 应用打包为零网络请求的单个 dist/index.html。
-- 仅打入实际使用的求解器（HiGHS 和/或 Pumpkin），传入 { useWorker: false, timeLimit: 5 }，并校验 m.verify().valid === true。
+- 仅打入实际使用的求解器（HiGHS 和/或 Pumpkin），传入 { timeLimit: 5 }，并校验 m.verify().valid === true。
 - 在无头 Chromium 中通过 file:// 打开 dist/index.html，确认零外部 HTTP 请求且零控制台报错。
 ```
 
-**`file://` 与 `useWorker` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行；在 `window.origin === "null"` 的不透明源下，HiGHS 与 Pumpkin 会自动在主线程运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
-
-> [!TIP]
-> **何时保留默认 `useWorker: true` 与何时使用 `{ useWorker: false }`**:
-> 在常规 `http(s):` Web 应用、Gemini Canvas 与 Google Sites 中，请保留默认的 `useWorker: true`，以避免界面卡顿、支持 `AbortSignal` 立即终止求解、支持 `onProgress` 实时重绘并隔离崩溃。仅在禁止 Web Worker 的沙箱（Claude Artifacts、ChatGPT/Codex 内联可视化）与离线 `file://` 构建中使用 `{ useWorker: false }`（并配合 `timeLimit` 防止长时卡顿）。
+**`file://` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；在常规 `http(s):` 应用中若需在后台执行耗时求解以免阻塞界面，可传入 `{ useWorker: true }`。详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
 
 ### 离线桌面端与移动端应用（Vite + Tauri / Capacitor / PWA）
 
 ```text
 请将这个 Vite + TypeScript 的 @ohtaman/washi 应用封装为离线运行的桌面端/移动端应用，使用内置 HiGHS（或 { solver: "pumpkin" }），无需后端服务器，也无需本地编译原生求解器。
 - 所有求解计算均通过 @ohtaman/washi 在客户端本地完成。
-- 配置内容安全策略（CSP）以允许 WebAssembly 编译（在 script-src 中加入 'wasm-unsafe-eval'）与 Web Worker（worker-src 'self' blob:）。
+- 配置内容安全策略（CSP）以允许 WebAssembly 编译（在 script-src 中加入 'wasm-unsafe-eval'），仅在使用 { useWorker: true } 时还需允许 Web Worker（worker-src 'self' blob:）。
 ```
 
 **WebView 部署要点**：标准 Vite 构建会将所用求解器的 `.wasm` 打包为静态资源，可在 Tauri、Capacitor 与 PWA 中离线运行。请在 `CSP` 的 `script-src` 中加入 `'wasm-unsafe-eval'`（使用 Web Worker 时同时配置 `worker-src 'self' blob:`）；`tauri.conf.json` 示例请参阅[运行时环境与部署配置](./runtimes.md)。

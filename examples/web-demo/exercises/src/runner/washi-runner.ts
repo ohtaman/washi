@@ -20,17 +20,22 @@ import { transpileExerciseTsToJs } from "./ts-transpile.js";
 registerGLPKSolver();
 registerZ3Solver();
 
+export interface WashiExerciseWasmUrls {
+  highsWasmUrl: string;
+  pumpkinWasmUrl: string;
+  z3JsUrl: string;
+  z3WasmUrl: string;
+}
+
 let wasmConfigured = false;
 
-export function configureWashiExerciseWasmUrls(): void {
+export function resolveWashiExerciseWasmUrls(): WashiExerciseWasmUrls | null {
   if (
-    wasmConfigured ||
     typeof window === "undefined" ||
     (typeof process !== "undefined" && Boolean(process.versions?.node))
   ) {
-    return;
+    return null;
   }
-  wasmConfigured = true;
 
   const isDev = Boolean(
     typeof import.meta !== "undefined" &&
@@ -38,20 +43,39 @@ export function configureWashiExerciseWasmUrls(): void {
   );
 
   if (isDev) {
-    setHighsWasmUrl(new URL("/solvers/highs.wasm", window.location.origin).href);
-    setPumpkinWasmUrl(new URL("/solvers/pumpkin.wasm", window.location.origin).href);
-    setZ3Assets({
-      jsUrl: new URL("/solvers/z3-built.js", window.location.origin).href,
-      wasmUrl: new URL("/solvers/z3-built.wasm", window.location.origin).href,
-    });
-  } else {
-    setHighsWasmUrl(new URL("../solvers/highs.wasm", window.location.href).href);
-    setPumpkinWasmUrl(new URL("../solvers/pumpkin.wasm", window.location.href).href);
-    setZ3Assets({
-      jsUrl: new URL("../solvers/z3-built.js", window.location.href).href,
-      wasmUrl: new URL("../solvers/z3-built.wasm", window.location.href).href,
-    });
+    return {
+      highsWasmUrl: new URL("/solvers/highs.wasm", window.location.origin).href,
+      pumpkinWasmUrl: new URL("/solvers/pumpkin.wasm", window.location.origin).href,
+      z3JsUrl: new URL("/solvers/z3-built.js", window.location.origin).href,
+      z3WasmUrl: new URL("/solvers/z3-built.wasm", window.location.origin).href,
+    };
   }
+
+  return {
+    highsWasmUrl: new URL("../solvers/highs.wasm", window.location.href).href,
+    pumpkinWasmUrl: new URL("../solvers/pumpkin.wasm", window.location.href).href,
+    z3JsUrl: new URL("../solvers/z3-built.js", window.location.href).href,
+    z3WasmUrl: new URL("../solvers/z3-built.wasm", window.location.href).href,
+  };
+}
+
+export function configureWashiExerciseWasmUrls(
+  explicitUrls?: WashiExerciseWasmUrls | null
+): void {
+  if (wasmConfigured) {
+    return;
+  }
+  const urls = explicitUrls ?? resolveWashiExerciseWasmUrls();
+  if (!urls) {
+    return;
+  }
+  wasmConfigured = true;
+  setHighsWasmUrl(urls.highsWasmUrl);
+  setPumpkinWasmUrl(urls.pumpkinWasmUrl);
+  setZ3Assets({
+    jsUrl: urls.z3JsUrl,
+    wasmUrl: urls.z3WasmUrl,
+  });
 }
 
 export interface ExerciseCaseMetrics {

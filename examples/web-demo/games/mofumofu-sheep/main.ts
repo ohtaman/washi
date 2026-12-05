@@ -984,7 +984,8 @@ async function handleHint(): Promise<void> {
     const diagnosis = await diagnoseAndSuggestFenceHint(
       currentStage,
       currentFences,
-      cachedOptimal
+      cachedOptimal,
+      { useWorker: true }
     );
     if (myToken !== solveToken || currentFences !== fencesSnapshot) return;
     activeHint = diagnosis;
@@ -1042,7 +1043,9 @@ async function loadStage(
   }
 
   try {
-    const solved = await solveOptimalPasture(stage);
+    const solved = await solveOptimalPasture(stage, [], {
+      useWorker: true,
+    });
     if (myToken !== solveToken) return;
     const verifiedOpt = selectVerifiedOptimal(solved);
     cachedOptimal = verifiedOpt;
@@ -1068,7 +1071,9 @@ export async function loadStageByNumber(stageNumber: number): Promise<void> {
 
   const promise = (async () => {
     try {
-      const { stage, precomputedOptimal } = await getStageByNumber(targetNum);
+      const { stage, precomputedOptimal } = await getStageByNumber(targetNum, {
+        useWorker: true,
+      });
       if (myToken !== solveToken) return;
       await loadStage(stage, precomputedOptimal, myToken);
     } finally {

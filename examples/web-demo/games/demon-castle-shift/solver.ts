@@ -797,7 +797,10 @@ export function buildScheduleWashiModel(
 /**
  * Solves the stage to global optimality using WaSHI (HiGHS) and verifies the solution with verify().
  */
-export async function solveOptimalSchedule(stage: StageScenario): Promise<OptimalSolveResult> {
+export async function solveOptimalSchedule(
+  stage: StageScenario,
+  options?: { useWorker?: boolean }
+): Promise<OptimalSolveResult> {
   const days = getStageDays(stage);
   const startTime = performance.now();
   const { model, dayVars, nightVars } = buildScheduleWashiModel(stage, { solver: "highs" });
@@ -806,7 +809,10 @@ export async function solveOptimalSchedule(stage: StageScenario): Promise<Optima
   const lpString = model.toLpString();
 
   // Solve with HiGHS (keep presolve: "off": verified on HiGHS 1.15.1 that campaign week-4 still triggers false-infeasible with presolve enabled)
-  const status = await model.solve({ presolve: "off" });
+  const status = await model.solve({
+    presolve: "off",
+    ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+  });
   const solveTimeMs = Math.max(1, Math.round(performance.now() - startTime));
 
   const optimalSchedule = createEmptySchedule(stage.availableMonsters, days.length);
@@ -840,7 +846,8 @@ export async function solveOptimalSchedule(stage: StageScenario): Promise<Optima
  */
 export async function diagnoseScheduleWithHighs(
   stage: StageScenario,
-  currentSchedule: ScheduleGrid
+  currentSchedule: ScheduleGrid,
+  options?: { useWorker?: boolean }
 ): Promise<{ status: "Feasible" | "Infeasible"; conflicts: string[]; messages: string[] }> {
   const days = getStageDays(stage);
   const evalRes = evaluateSchedule(stage, currentSchedule);
@@ -872,7 +879,10 @@ export async function diagnoseScheduleWithHighs(
     pinnedSchedule,
   });
 
-  const status = await model.solve({ presolve: "off" });
+  const status = await model.solve({
+    presolve: "off",
+    ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+  });
   if (status === "Optimal" && laborViolations.length === 0) {
     return { status: "Feasible", conflicts: [], messages: [] };
   }
@@ -885,7 +895,10 @@ export async function diagnoseScheduleWithHighs(
         solver: "highs",
         pinnedSchedule: relaxedPins,
       });
-      const relaxedStatus = await relaxedModel.solve({ presolve: "off" });
+      const relaxedStatus = await relaxedModel.solve({
+        presolve: "off",
+        ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+      });
       if (relaxedStatus === "Optimal") {
         conflicts.push(`deadend_${mId}`);
         messages.push(
@@ -913,13 +926,14 @@ export async function diagnoseScheduleWithHighs(
  */
 export async function generateVerifiedStageWithHighs(
   candidateFactory: (attempt: number) => StageScenario,
-  maxAttempts = 8
+  maxAttempts = 8,
+  options?: { useWorker?: boolean }
 ): Promise<{ stage: StageScenario; optimalResult: OptimalSolveResult }> {
   let lastResult: OptimalSolveResult | null = null;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const candidate = candidateFactory(attempt);
-    const res = await solveOptimalSchedule(candidate);
+    const res = await solveOptimalSchedule(candidate, options);
     lastResult = res;
     const evalCheck = evaluateSchedule(candidate, res.optimalSchedule);
     if (res.status === "Optimal" && res.verified && evalCheck.isValid) {

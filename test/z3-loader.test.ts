@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { probeAssetUrl, ensureInitZ3Loaded } from "../src/modeler/solvers/z3/loader.js";
+import {
+  probeAssetUrl,
+  ensureInitZ3Loaded,
+  validateZ3BrowserEnvironment,
+} from "../src/modeler/solvers/z3/loader.js";
 
 describe("Z3 Asset Loader & Probe", () => {
   afterEach(() => {
@@ -216,6 +220,63 @@ describe("Z3 Asset Loader & Probe", () => {
       await expect(ensureInitZ3Loaded(webpackJsUrl)).rejects.toThrow(
         /Failed to evaluate Z3 runtime script from ".*": SyntaxError: Unexpected token '<'/
       );
+    });
+
+    it("falls back to fetch + eval when running in a Module Web Worker where importScripts throws TypeError", async () => {
+      vi.stubGlobal("document", undefined);
+      vi.stubGlobal("importScripts", () => {
+        throw new TypeError("Not supported in module worker");
+      });
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response("globalThis.initZ3 = function mockInitZ3() { return 'ok'; };", {
+          status: 200,
+          headers: { "content-type": "application/javascript" },
+        })
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const loaded = await ensureInitZ3Loaded("https://example.com/solvers/z3-built.js");
+      expect(fetchMock).toHaveBeenCalledWith("https://example.com/solvers/z3-built.js");
+      expect(typeof loaded).toBe("function");
+      expect(loaded()).toBe("ok");
+    });
+
+    it("propagates non-Module-Worker errors thrown by importScripts without swallowing them", async () => {
+      vi.stubGlobal("document", undefined);
+      vi.stubGlobal("importScripts", () => {
+        throw new Error("NetworkError: failed to load script");
+      });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(ensureInitZ3Loaded("https://example.com/solvers/z3-built.js")).rejects.toThrow(
+        "NetworkError: failed to load script"
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("validateZ3BrowserEnvironment in WorkerGlobalScope", () => {
+    it("throws COOP/COEP error in a dedicated WorkerGlobalScope when crossOriginIsolated is false", () => {
+      const workerScopeProto = {
+        location: { hostname: "example.com", protocol: "https:" },
+        isSecureContext: true,
+        crossOriginIsolated: false,
+      };
+      // Emulate running inside a browser WorkerGlobalScope by making globalThis an instance
+      const OrigWorkerGlobalScope = function () {};
+      const origProto = Object.getPrototypeOf(globalThis);
+      vi.stubGlobal("window", undefined);
+      vi.stubGlobal("WorkerGlobalScope", OrigWorkerGlobalScope);
+      vi.stubGlobal("location", workerScopeProto.location);
+      vi.stubGlobal("isSecureContext", true);
+      vi.stubGlobal("crossOriginIsolated", false);
+      Object.setPrototypeOf(globalThis, OrigWorkerGlobalScope.prototype);
+      try {
+        expect(() => validateZ3BrowserEnvironment()).toThrow(/crossOriginIsolated/i);
+      } finally {
+        Object.setPrototypeOf(globalThis, origProto);
+      }
     });
   });
 });

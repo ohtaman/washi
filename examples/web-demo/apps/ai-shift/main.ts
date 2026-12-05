@@ -2940,6 +2940,7 @@ async function runWashiOptimization(): Promise<WashiSolveOutcome | null> {
         const outcome = await solveNurseScheduleWithWashi(appState, {
           signal,
           timeLimit: 2.5,
+          useWorker: true,
           referenceSchedule: currentSchedule,
         });
 
@@ -3020,7 +3021,9 @@ async function runExplicitConflictDiagnosis(): Promise<WashiSolveOutcome | null>
 
   try {
     const t0 = performance.now();
-    const diag = await diagnoseNurseScheduleWithHiGHS(appState);
+    const diag = await diagnoseNurseScheduleWithHiGHS(appState, {
+      useWorker: true,
+    });
     const diagTimeMs = Math.max(1, Math.round(performance.now() - t0));
     const diagOutcome = buildDiagnosticCheckOutcome({
       state: appState,

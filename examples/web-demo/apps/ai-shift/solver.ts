@@ -3071,8 +3071,9 @@ function collectViolatedSlacks(
  */
 export async function diagnoseNurseScheduleWithHiGHS(
   state: NurseSchedulingState,
-  options?: { assumeInfeasibleFromMip?: boolean; signal?: AbortSignal }
+  options?: { assumeInfeasibleFromMip?: boolean; signal?: AbortSignal; useWorker?: boolean }
 ): Promise<{ status: "Sat" | "Unsat"; conflicts: ConstraintMeta[]; rawNames: string[] }> {
+  const workerOpt = options?.useWorker !== undefined ? { useWorker: options.useWorker } : {};
   // Determine candidate active days (boundary days + days with custom rules + date spans + days with multiple hard requests)
   const candidateDays = new Set<number>([1, 2, 3]);
   const addDayWithNeighbors = (d: number) => {
@@ -3124,13 +3125,13 @@ export async function diagnoseNurseScheduleWithHiGHS(
 
   // Stage 1: Fast HiGHS Elastic check on Aggregate Monthly & Consecutive Capacity (~90 continuous vars, < 10ms)
   const pass1Agg = buildAggregateMonthlyHiGHSModel(state, "prefer_structural");
-  await pass1Agg.model.solve({ timeLimit: 1.0, signal: options?.signal });
+  await pass1Agg.model.solve({ timeLimit: 1.0, signal: options?.signal, ...workerOpt });
   if ((pass1Agg.model.objectiveValue ?? 0) > 1e-4) {
     const found = new Map<string, ConstraintMeta>();
     collectViolatedSlacks(pass1Agg.elasticSlacks, found);
 
     const pass2Agg = buildAggregateMonthlyHiGHSModel(state, "prefer_user");
-    await pass2Agg.model.solve({ timeLimit: 1.0, signal: options?.signal });
+    await pass2Agg.model.solve({ timeLimit: 1.0, signal: options?.signal, ...workerOpt });
     collectViolatedSlacks(pass2Agg.elasticSlacks, found);
 
     const conflicts = Array.from(found.values());
@@ -3149,7 +3150,7 @@ export async function diagnoseNurseScheduleWithHiGHS(
     onlyDays: candidateDays,
     elasticWeightMode: "prefer_structural",
   });
-  await pass1Daily.model.solve({ timeLimit: 1.0, signal: options?.signal });
+  await pass1Daily.model.solve({ timeLimit: 1.0, signal: options?.signal, ...workerOpt });
   if ((pass1Daily.model.objectiveValue ?? 0) > 1e-4) {
     const found = new Map<string, ConstraintMeta>();
     collectViolatedSlacks(pass1Daily.elasticSlacks, found);
@@ -3160,7 +3161,7 @@ export async function diagnoseNurseScheduleWithHiGHS(
       onlyDays: candidateDays,
       elasticWeightMode: "prefer_user",
     });
-    await pass2Daily.model.solve({ timeLimit: 1.0, signal: options?.signal });
+    await pass2Daily.model.solve({ timeLimit: 1.0, signal: options?.signal, ...workerOpt });
     collectViolatedSlacks(pass2Daily.elasticSlacks, found);
 
     const conflicts = Array.from(found.values());
@@ -3191,6 +3192,7 @@ export async function diagnoseNurseScheduleWithHiGHS(
         timeLimit: 2.0,
         relativeGap: 1.0,
         signal: options?.signal,
+        ...workerOpt,
       });
       needsFullElastic = !(checkStatus === "Optimal" || checkFull.model.hasPrimalSolution);
     }
@@ -3199,7 +3201,7 @@ export async function diagnoseNurseScheduleWithHiGHS(
         solver: "highs",
         elasticWeightMode: "prefer_structural",
       });
-      await pass1Full.model.solve({ timeLimit: 1.5, signal: options?.signal });
+      await pass1Full.model.solve({ timeLimit: 1.5, signal: options?.signal, ...workerOpt });
       if ((pass1Full.model.objectiveValue ?? 0) > 1e-4) {
         const found = new Map<string, ConstraintMeta>();
         collectViolatedSlacks(pass1Full.elasticSlacks, found);
@@ -3208,7 +3210,7 @@ export async function diagnoseNurseScheduleWithHiGHS(
           solver: "highs",
           elasticWeightMode: "prefer_user",
         });
-        await pass2Full.model.solve({ timeLimit: 1.5, signal: options?.signal });
+        await pass2Full.model.solve({ timeLimit: 1.5, signal: options?.signal, ...workerOpt });
         collectViolatedSlacks(pass2Full.elasticSlacks, found);
 
         const conflicts = Array.from(found.values());
@@ -3296,6 +3298,7 @@ export async function solveNurseScheduleWithWashi(
   options?: {
     signal?: AbortSignal;
     timeLimit?: number;
+    useWorker?: boolean;
     referenceSchedule?: MonthlyScheduleMap | null;
   }
 ): Promise<WashiSolveOutcome> {
@@ -3350,6 +3353,7 @@ export async function solveNurseScheduleWithWashi(
       timeLimit: options?.timeLimit ?? 4.0,
       relativeGap: useRefSchedule ? 0.0005 : 0.01,
       signal: options?.signal,
+      ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
     });
   } catch (err: any) {
     return {
@@ -3431,6 +3435,7 @@ export async function solveNurseScheduleWithWashi(
       const highsDiag = await diagnoseNurseScheduleWithHiGHS(state, {
         assumeInfeasibleFromMip: true,
         signal: options?.signal,
+        ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
       });
       return {
         status: "Infeasible",

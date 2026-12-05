@@ -974,3 +974,146 @@ describe("Pumpkin WASM LCG solver", () => {
     }
   });
 });
+
+describe("Pumpkin useWorker default and explicit Worker contract", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("defaults to calling-thread execution across browser origins and opts into Workers only with useWorker: true", async () => {
+    const wasmBytes = fs.readFileSync(path.resolve(process.cwd(), "public/solvers/pumpkin.wasm"));
+    let workerCreations = 0;
+
+    class MockPumpkinWorker {
+      onmessage: ((event: any) => void) | null = null;
+      onerror: ((event: any) => void) | null = null;
+      onmessageerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(data: { id: number; type: string }) {
+        queueMicrotask(() => {
+          if (data.type === "check") {
+            this.onmessage?.({
+              data: {
+                id: data.id,
+                type: "CHECK_SUCCESS",
+                responseJson: JSON.stringify({ status: "Sat", values: [["x", 3]], boolValues: [] }),
+                runTime: 0.001,
+              },
+            });
+          } else {
+            this.onmessage?.({
+              data: {
+                id: data.id,
+                type: "SOLVE_SUCCESS",
+                responseJson: JSON.stringify({
+                  status: "Optimal",
+                  terminationStatus: "Optimal",
+                  objectiveValue: 5,
+                  values: [["x", 5]],
+                  boolValues: [],
+                }),
+                runTime: 0.001,
+              },
+            });
+          }
+        });
+      }
+      constructor() {
+        workerCreations++;
+      }
+    }
+
+    vi.resetModules();
+    vi.stubGlobal("window", {
+      origin: "https://example.com",
+      location: { origin: "https://example.com", protocol: "https:" },
+      performance: globalThis.performance,
+    });
+    vi.stubGlobal("Worker", MockPumpkinWorker);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(wasmBytes, { status: 200, headers: { "Content-Type": "application/wasm" } }))
+    );
+
+    const { Model: FreshModel, maximize: freshMaximize } = await import("../src/index.js");
+    const pumpkinMod = await import("../src/modeler/solvers/pumpkin.js");
+    const pumpkinLoader = await import("../src/modeler/solvers/pumpkin/loader.js");
+
+    expect("shouldUseWorker" in pumpkinMod).toBe(false);
+    expect("shouldUseWorker" in pumpkinLoader).toBe(false);
+
+    pumpkinMod.registerPumpkinSolver();
+    pumpkinMod.setPumpkinWasmUrl("https://cdn.example.com/pumpkin.wasm");
+
+    try {
+      expect(pumpkinMod.isPumpkinWarmed()).toBe(false);
+      await expect(pumpkinMod.warmupPumpkin()).resolves.toEqual({ cached: false });
+      expect(pumpkinMod.isPumpkinWarmed()).toBe(true);
+      expect(workerCreations).toBe(0);
+
+      const m = new FreshModel("PumpkinDefaultMain", { solver: "pumpkin" });
+      const x = m.integer("x", { lb: 1, ub: 5 });
+      m.constraint(x.ge(3), "lb3");
+      m.objective(freshMaximize(x));
+
+      const checkRes = await m.check();
+      expect(checkRes.status).toBe("Sat");
+      expect(await m.solve()).toBe("Optimal");
+      expect(x.value).toBe(5);
+      expect(workerCreations).toBe(0);
+
+      // Explicit opt-in uses the Worker
+      expect(pumpkinMod.isPumpkinWarmed({ useWorker: true })).toBe(false);
+      await expect(pumpkinMod.warmupPumpkin({ useWorker: true })).resolves.toEqual({ cached: false });
+      expect(workerCreations).toBe(1);
+      expect(pumpkinMod.isPumpkinWarmed({ useWorker: true })).toBe(true);
+      const workerCheck = await m.check({ useWorker: true });
+      expect(workerCheck.status).toBe("Sat");
+      expect(await m.solve({ useWorker: true })).toBe("Optimal");
+      expect(workerCreations).toBe(1);
+    } finally {
+      pumpkinMod.disposeSharedPumpkinWorkerClient();
+      pumpkinMod.setPumpkinWasmUrl(null);
+      pumpkinMod.resetPumpkinLoader();
+    }
+  });
+
+  it("rejects explicit useWorker: true across solve(), check(), and warmupPumpkin() when Web Workers are unavailable", async () => {
+    for (const stubEnv of [
+      () => {
+        vi.stubGlobal("window", undefined);
+        vi.stubGlobal("Worker", undefined);
+      },
+      () => {
+        vi.stubGlobal("window", { origin: "null", location: { origin: "file://", protocol: "file:" } });
+        vi.stubGlobal(
+          "Worker",
+          class NodePolyfillWorker {
+            unref() {}
+          }
+        );
+      },
+    ]) {
+      vi.resetModules();
+      stubEnv();
+
+      const { Model: FreshModel, maximize: freshMaximize } = await import("../src/index.js");
+      const pumpkinMod = await import("../src/modeler/solvers/pumpkin.js");
+      pumpkinMod.registerPumpkinSolver();
+
+      const m = new FreshModel("PumpkinUnavailableWorker", { solver: "pumpkin" });
+      const x = m.integer("x", { lb: 1, ub: 5 });
+      m.constraint(x.ge(2), "lb2");
+      m.objective(freshMaximize(x));
+
+      await expect(m.solve({ useWorker: true })).rejects.toThrow(/Web Worker.*unavailable|useWorker/i);
+      await expect(m.check({ useWorker: true })).rejects.toThrow(/Web Worker.*unavailable|useWorker/i);
+      await expect(pumpkinMod.warmupPumpkin({ useWorker: true })).rejects.toThrow(
+        /Web Worker.*unavailable|useWorker/i
+      );
+      expect(pumpkinMod.isPumpkinWarmed({ useWorker: true })).toBe(false);
+    }
+  });
+});

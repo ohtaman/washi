@@ -506,6 +506,21 @@ describe("CodeRunner documentation snippets syntax validity", () => {
         "window",
         `return (async () => {\n${transpiled}\nawait ${spec.fn}();\nreturn Boolean(${spec.check});\n})();`
       );
+      class DemoNodeTestModel extends Washi.Model {
+        override async solve(...args: Parameters<InstanceType<typeof Washi.Model>["solve"]>) {
+          const [first, second] = args;
+          const opts =
+            first && typeof first === "object" && !("solve" in first)
+              ? first
+              : second;
+          expect((opts as { useWorker?: boolean } | undefined)?.useWorker).toBe(true);
+          if (first && typeof first === "object" && !("solve" in first)) {
+            return super.solve({ ...first, useWorker: false }, second);
+          }
+          return super.solve(first, { ...(second || {}), useWorker: false });
+        }
+      }
+      const nodeDemoClient = { ...Washi, Model: DemoNodeTestModel };
       const ok = await runner(
         (v: unknown) => ({ value: v }),
         (fn: () => unknown) => ({
@@ -515,7 +530,7 @@ describe("CodeRunner documentation snippets syntax validity", () => {
         }),
         () => {},
         () => ({ lang: { value: "zh-CN" } }),
-        async () => Washi,
+        async () => nodeDemoClient,
         {}
       );
       expect(ok).toBe(true);
@@ -980,7 +995,8 @@ describe("CodeRunner documentation snippets syntax validity", () => {
     ]) {
       const md = fs.readFileSync(path.resolve(process.cwd(), relDoc), "utf-8");
       expect(md).toContain("file://");
-      expect(md).toContain('window.origin === "null"');
+      expect(md).toContain("useWorker: false");
+      expect(md).toContain("useWorker: true");
       expect(md).toContain("Tauri");
       expect(md).toContain("Capacitor");
       expect(md).toContain("PWA");

@@ -23,10 +23,10 @@ Select the solver engine and execution method that match the problem class:
 | **Decomposition** (`solveColumnGeneration`, `solveBenders`, `m.relax()`) | **HiGHS** (default) or **GLPK** (required for LP duals / `relax: true` in `solveColumnGeneration`, `m.relax()`, and auto-cut `sub.link()`; `Pumpkin` and `Z3` lack LP duals) | Bundled for HiGHS; `import "@ohtaman/washi/solvers/glpk"` for GLPK | `await master.solveColumnGeneration(...)` / `await master.solveBenders(...)` |
 
 - **Browser runtime notes**:
-  - **HiGHS** and **Pumpkin** load bundled `.wasm` and Worker assets relative to the bundle (no external CDN fallback; `useWorker: false` by default on opaque origins such as `file://`).
+  - **HiGHS** and **Pumpkin** load bundled `.wasm` assets relative to the bundle (no external CDN fallback) and run on the calling thread by default (`useWorker: false`) across both browsers and Node.js. Pass `{ useWorker: true }` in browsers to offload interactive UIs or long-running solves to a Web Worker (throws in Node.js or when browser Web Workers are unavailable).
   - **HiGHS**, **Pumpkin**, and **GLPK** all run without `COOP`/`COEP` headers (**GLPK** is an optional peer dependency that rejects `useWorker: true`).
   - **Z3** uses `SharedArrayBuffer` pthreads and requires `window.isSecureContext === true` and `window.crossOriginIsolated === true` (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`).
-  - **Single-file / CSP-restricted AI sandboxes (blocked `fetch()`)**: Environments such as Claude.ai Artifacts (edit & published links), ChatGPT inline visualizations, and Codex inline visualizations allow CDN scripts (`script-src`) while blocking `fetch()` (`connect-src 'none'`) and Web Workers (`worker-src`). Prefer **ESM `<script type="module">` + `solvers/highs-inline.js` / `solvers/pumpkin-inline.js` + `{ useWorker: false }`** (with a `timeLimit` on non-trivial solves) before the first `solve()` / `check()` call (see Recipe 5 below). Note that embedded previews omitting `'wasm-unsafe-eval'` from `script-src` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; export `.html` and open in Chrome/Safari or via a local server.
+  - **Single-file / CSP-restricted AI sandboxes (blocked `fetch()`)**: Environments such as Claude.ai Artifacts (edit & published links), ChatGPT inline visualizations, and Codex inline visualizations allow CDN scripts (`script-src`) while blocking `fetch()` (`connect-src 'none'`). Prefer **ESM `<script type="module">` + `solvers/highs-inline.js` / `solvers/pumpkin-inline.js`** (with a `timeLimit` on non-trivial solves) before the first `solve()` / `check()` call (see Recipe 5 below). Note that embedded previews omitting `'wasm-unsafe-eval'` from `script-src` (such as Antigravity's HTML artifact preview) cannot compile WebAssembly; export `.html` and open in Chrome/Safari or via a local server.
   - **Single-file offline HTML + npm packages (`file://`)**: To bundle `@ohtaman/washi` (HiGHS and/or Pumpkin) alongside arbitrary third-party npm packages (React, Chart.js, KaTeX, Tailwind) into one zero-network, double-clickable offline `file://` HTML file using Vite + `vite-plugin-singlefile` + gzipped WASM, follow [`references/single-html.md`](./references/single-html.md) (`node_modules/@ohtaman/washi/skills/washi/references/single-html.md`).
 
 ---
@@ -259,12 +259,12 @@ export async function solveAndDiagnoseWithPumpkin() {
 
 ### Recipe 5: Single-File HTML & CSP-Restricted AI Sandboxes (No `fetch`)
 
-Hosted AI preview environments—including **Claude.ai Artifacts** (edit and published links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow CDN scripts (`script-src`) while blocking `.wasm` `fetch()` (`connect-src 'none'`) and Web Workers (`worker-src`). Meanwhile, **Gemini Canvas** and **Google Sites** allow both `fetch()` and Web Workers, while embedded previews that omit `'wasm-unsafe-eval'` from `script-src` (such as Antigravity's HTML artifact preview) cannot run WebAssembly at all.
+Hosted AI preview environments—including **Claude.ai Artifacts** (edit and published links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow CDN scripts (`script-src`) while blocking `.wasm` `fetch()` (`connect-src 'none'`). Meanwhile, **Gemini Canvas** and **Google Sites** allow both `fetch()` and Web Workers, while embedded previews that omit `'wasm-unsafe-eval'` from `script-src` (such as Antigravity's HTML artifact preview) cannot run WebAssembly at all.
 
 Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** the first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setters are needed, and the same `*-inline.js` file works in both ESM and classic `<script>` mode:
 
 ```html
-<!-- Recommended: ESM (<script type="module">) + { useWorker: false } -->
+<!-- Recommended: ESM (<script type="module">) -->
 <!-- Works across Claude Artifacts, ChatGPT/Codex inline visualizations, Gemini Canvas, Google Sites & file:// -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
@@ -277,12 +277,12 @@ Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtam
   m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
   m.constraint(expr`${x} + 2 * ${y} <= 40`, "wood");
   m.constraint(expr`2 * ${x} + ${y} <= 50`, "labor");
-  await m.solve({ useWorker: false, timeLimit: 5 });
+  await m.solve({ timeLimit: 5 });
 
   const cp = new Model("CspSafeCP", { solver: "pumpkin" });
   const k = cp.integer("k", { lb: 0, ub: 6 });
   cp.objective(maximize(expr`10 * ${k}`));
-  await cp.solve({ useWorker: false, timeLimit: 5 });
+  await cp.solve({ timeLimit: 5 });
 </script>
 
 <!-- Classic <script> fallback (prefer ESM above: dynamically injected sandboxes can race external <script src> tags) -->
@@ -296,14 +296,13 @@ Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtam
     const x = m.integer("x", { lb: 0 });
     m.objective(maximize(x));
     m.constraint(expr`${x} <= 10`, "cap");
-    await m.solve({ useWorker: false, timeLimit: 5 }); // Zero fetch(), zero Blob URLs, zero Workers
+    await m.solve({ timeLimit: 5 }); // Zero fetch(), zero Blob URLs, zero Workers
   })();
 </script>
 ```
 
 - **Why ESM (`<script type="module">`) is recommended over Classic `<script>`**: In dynamically injected sandboxes (such as ChatGPT inline visualizations), classic `<script src="...">` tags may race with subsequent inline `<script>` blocks or miss `window` `load`, whereas ESM `import` strictly awaits all module dependencies before running.
-- **`useWorker: true` vs. `useWorker: false` trade-off**: WaSHI keeps `useWorker: true` as the default on standard `http(s):` origins (including regular web apps, Gemini Canvas, and Google Sites) because Web Workers keep the UI responsive, support immediate `AbortSignal` termination, allow live `onProgress` repainting, and isolate crashes. Pass `{ useWorker: false }` (and set a `timeLimit` to prevent long UI freezes) only in Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations, or `file://`).
-- **Initialization semantics without `fetch()`**: Load `*-inline.js` before the first `solve()`, `check()`, or `warmup*()` (order between core and `*-inline.js` before init does not matter; late registration after first init is ignored to keep main-thread and Worker behavior consistent). In Web Worker mode (`useWorker: true`), WaSHI passes the embedded bytes via `postMessage` once per Worker instance without calling `fetch()`.
+- **Initialization semantics without `fetch()`**: Load `*-inline.js` before the first `solve()`, `check()`, or `warmup*()` (order between core and `*-inline.js` before init does not matter; late registration after first init is ignored to keep main-thread and Worker behavior consistent). When `{ useWorker: true }` is enabled, WaSHI passes the embedded bytes via `postMessage` once per Worker instance without calling `fetch()`.
 - **Other solvers**: **GLPK** (`solvers/glpk.js`) already embeds its WASM inline and requires no extra setup (GPL-3.0). **Z3** requires `SharedArrayBuffer` / `COOP`+`COEP` headers and is out of scope for standalone CSP-restricted artifacts.
 
 ---

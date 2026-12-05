@@ -87,7 +87,7 @@ Pass execution options into `model.solve()`, `model.check()`, or `new PumpkinSol
 | Option | Type | Description |
 | :--- | :--- | :--- |
 | `timeLimit` | `number` | Maximum solve or check time in seconds. |
-| `useWorker` | `boolean` | Runs Pumpkin in a browser Web Worker (`true` by default in browsers; falls back to `false` on `file:` URLs or opaque origins). Passing `useWorker: true` in Node.js throws an `Error`. |
+| `useWorker` | `boolean` | Runs Pumpkin in a browser Web Worker when `true` (`false` by default in both browsers and Node.js). Passing `useWorker: true` in Node.js or environments without browser Web Workers throws an `Error`. |
 | `wasmUrl` | `string \| null` | Overrides the `pumpkin.wasm` asset URL (`null` uses the bundled binary; call `setPumpkinWasmUrl()` to set a global URL). |
 | `signal` | `AbortSignal` | Cancels an in-flight call. In a browser Web Worker, aborts preemptively and preserves the last captured incumbent if available; on the main thread or in Node.js, cancels cooperatively at checkpoints. |
 | `onProgress` | `(ev) => void` | Receives live elapsed time and incumbent objective updates (`solve()` only; ignored by `check()`). |
@@ -139,9 +139,9 @@ Pumpkin solves **bounded integer and boolean** models only. Unsupported variable
 
 ## Browser Worker & WASM Hosting
 
-By default in browsers, Pumpkin loads `pumpkin.wasm` inside a dedicated Web Worker. On `file:` URLs or sandboxed iframes without an origin, it falls back to the main thread automatically.
+In both browsers and Node.js, Pumpkin runs on the calling thread by default (`useWorker: false`), so `file://` URLs, CSP-restricted environments (`worker-src 'none'`), and sandboxed iframes work out of the box.
 
-To force main-thread execution or serve `pumpkin.wasm` from a custom URL:
+To offload solves to a dedicated browser Web Worker (or serve `pumpkin.wasm` from a custom URL):
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -154,16 +154,16 @@ const model = new Model({ solver: "pumpkin" });
 const x = model.integer("x", { lb: 0, ub: 10 });
 model.objective(minimize(expr`${x}`));
 
-// Option 1: Force main-thread execution for a single call
-await model.solve({ useWorker: false });
+// Option 1: Opt into browser Web Worker execution for a single call
+await model.solve({ useWorker: true });
 
 // Option 2: Configure defaults on a PumpkinSolver instance
-const syncModel = new Model({ solver: new PumpkinSolver({ useWorker: false }) });
+const workerModel = new Model({ solver: new PumpkinSolver({ useWorker: true }) });
 ```
 
 If `pumpkin.wasm` fails to load or returns an HTML fallback page, WaSHI throws an error with the attempted URL instead of silently falling back to a CDN.
 
-For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()`, `check()`, or `warmupPumpkin()` call—this works in both main-thread and Web Worker mode without `fetch()` (pass `{ useWorker: false }` if Workers/`blob:` are blocked). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
+For CSP-restricted pages where `fetch()` is blocked (`connect-src 'none'`), load the self-registering inline WASM pack (`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js`, usable via ESM `import` or a classic `<script>` tag) before the first `solve()`, `check()`, or `warmupPumpkin()` call—this works without `fetch()` (and also works with `{ useWorker: true }` if `worker-src blob:` is permitted). See [Runtime Environments & Deployment](../getting-started/runtimes.md#csp-fetch-free).
 
 ---
 

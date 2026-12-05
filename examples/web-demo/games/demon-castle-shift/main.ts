@@ -687,8 +687,10 @@ export async function loadCampaignStage(stageIndex: number, openBriefing = true)
   const clampedIdx = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, stageIndex));
   const retryCount = saveData.stageRetryCounts[`week-${clampedIdx + 1}`] ?? 0;
   if (retryCount > 0) {
-    const { stage, optimalResult } = await generateVerifiedStageWithHighs((attempt) =>
-      getCampaignStageScenario(clampedIdx, attempt)
+    const { stage, optimalResult } = await generateVerifiedStageWithHighs(
+      (attempt) => getCampaignStageScenario(clampedIdx, attempt),
+      8,
+      { useWorker: true }
     );
     if (loadGen !== stageLoadGeneration) return;
     await loadStage(stage, clampedIdx, openBriefing, optimalResult, loadGen);
@@ -699,8 +701,10 @@ export async function loadCampaignStage(stageIndex: number, openBriefing = true)
 
 export async function loadEndlessStage(weekNumber: number, openBriefing = true): Promise<void> {
   const loadGen = ++stageLoadGeneration;
-  const { stage, optimalResult } = await generateVerifiedStageWithHighs((attempt) =>
-    getEndlessStageScenario(weekNumber, attempt)
+  const { stage, optimalResult } = await generateVerifiedStageWithHighs(
+    (attempt) => getEndlessStageScenario(weekNumber, attempt),
+    8,
+    { useWorker: true }
   );
   if (loadGen !== stageLoadGeneration) return;
   await loadStage(stage, -1, openBriefing, optimalResult, loadGen);
@@ -747,7 +751,7 @@ async function loadStage(
 
   if (!cachedOptimalResult) {
     try {
-      const res = await solveOptimalSchedule(stage);
+      const res = await solveOptimalSchedule(stage, { useWorker: true });
       if (loadGen === stageLoadGeneration && currentStage.id === stage.id) {
         cachedOptimalResult = res;
         if (hasDom) {
@@ -1805,7 +1809,9 @@ async function giveOneCellHint(): Promise<void> {
   const activeStageId = currentStage.id;
   hintsUsedThisStage++;
   if (!cachedOptimalResult) {
-    const solved = await solveOptimalSchedule(currentStage);
+    const solved = await solveOptimalSchedule(currentStage, {
+      useWorker: true,
+    });
     if (activeGen !== stageLoadGeneration || currentStage.id !== activeStageId) return;
     cachedOptimalResult = solved;
   }
@@ -2186,7 +2192,9 @@ async function openDispatchResultDialog(): Promise<void> {
   const activeGen = stageLoadGeneration;
   const activeStageId = currentStage.id;
   if (!cachedOptimalResult) {
-    const solved = await solveOptimalSchedule(currentStage);
+    const solved = await solveOptimalSchedule(currentStage, {
+      useWorker: true,
+    });
     if (activeGen !== stageLoadGeneration || currentStage.id !== activeStageId) return;
     cachedOptimalResult = solved;
   }

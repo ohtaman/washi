@@ -3095,6 +3095,7 @@ export async function triggerSolve(
   try {
     outcome = await solveTimetableWithWashi(appState, {
       signal: abortCtrl.signal,
+      useWorker: true,
       referenceTimetable: currentTimetable,
       movedSession: solveOptions?.movedSession,
     });
@@ -3956,7 +3957,9 @@ async function handleChatSubmit(userMessage: string): Promise<void> {
 
 /** Runs a HiGHS feasibility check against the current state and updates workspace notices. */
 export async function runFeasibilityCheck(): Promise<void> {
-  const diag = await diagnoseTimetableWithHiGHS(appState);
+  const diag = await diagnoseTimetableWithHiGHS(appState, {
+    useWorker: true,
+  });
   if (diag.status === "Sat") {
     showWorkspaceNotice(
       UI_TEXT_I18N[activeLang].noticeCheckSat,

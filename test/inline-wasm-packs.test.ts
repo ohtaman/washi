@@ -298,10 +298,11 @@ describe("Self-Registering Inline WASM Packs (#520)", () => {
         const workerClient = await import("../src/modeler/solvers/highs/worker-client.js");
         const { solveLp, warmupHighs, isHighsWarmed } = workerClient;
 
-        expect(await isHighsWarmed()).toBe(false);
+        expect(await isHighsWarmed({ useWorker: true })).toBe(false);
 
         // Message #1 carries explicit wasmUrl: fresh Worker STILL receives embeddedWasmBinary so subsequent default calls stay consistent
         const p1 = solveLp("Maximize\n obj: x\nSubject To\n c1: x <= 5\nBounds\n 0 <= x <= 5\nEnd\n", {
+          useWorker: true,
           wasmUrl: "https://custom.example/override.wasm",
         });
         await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
@@ -316,25 +317,25 @@ describe("Self-Registering Inline WASM Packs (#520)", () => {
         await p1;
 
         // Message #2 (default): uses embedded target, does NOT re-send embeddedWasmBinary
-        const w2p = warmupHighs();
+        const w2p = warmupHighs({ useWorker: true });
         await vi.waitFor(() => expect(w1.messages).toHaveLength(2));
         expect(w1.messages[1].data.type).toBe("WARMUP");
         expect(w1.messages[1].data.options.wasmUrl).toBeUndefined();
         expect(w1.messages[1].data.embeddedWasmBinary).toBeUndefined();
         w1.onmessage?.({ data: { type: "WARMUP_SUCCESS", id: w1.messages[1].data.id } });
         await w2p;
-        expect(await isHighsWarmed()).toBe(true);
+        expect(await isHighsWarmed({ useWorker: true })).toBe(true);
 
         // Message #3 aborted mid-flight -> terminates Worker, replacement Worker receives embeddedWasmBinary again
         const ac = new AbortController();
-        const aborted = solveLp("Maximize\n obj: x\nEnd\n", { signal: ac.signal });
+        const aborted = solveLp("Maximize\n obj: x\nEnd\n", { useWorker: true, signal: ac.signal });
         await vi.waitFor(() => expect(w1.messages).toHaveLength(3));
         ac.abort();
         await aborted;
         expect(w1.terminate).toHaveBeenCalledTimes(1);
-        expect(await isHighsWarmed()).toBe(false);
+        expect(await isHighsWarmed({ useWorker: true })).toBe(false);
 
-        const nextP = solveLp("Maximize\n obj: x\nSubject To\n c1: x <= 3\nEnd\n");
+        const nextP = solveLp("Maximize\n obj: x\nSubject To\n c1: x <= 3\nEnd\n", { useWorker: true });
         await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(2));
         const w2 = FakeWorker.instances[1];
         await vi.waitFor(() => expect(w2.messages).toHaveLength(1));
@@ -366,10 +367,13 @@ describe("Self-Registering Inline WASM Packs (#520)", () => {
 
         // Cache checks before init do NOT latch: registering before first solve/warmup still works
         expect(await highsLoader.isHighsCached()).toBe(false);
-        expect(await workerClient.isHighsWarmed()).toBe(false);
+        expect(await workerClient.isHighsWarmed({ useWorker: true })).toBe(false);
 
         // Now trigger first init BEFORE registering any pack (even with explicit wasmUrl) -> latches "url"
-        const p1 = workerClient.warmupHighs({ wasmUrl: "https://custom.example/first.wasm" });
+        const p1 = workerClient.warmupHighs({
+          useWorker: true,
+          wasmUrl: "https://custom.example/first.wasm",
+        });
         await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
         const w1 = FakeWorker.instances[0];
         await vi.waitFor(() => expect(w1.messages).toHaveLength(1));
@@ -387,7 +391,7 @@ describe("Self-Registering Inline WASM Packs (#520)", () => {
         });
 
         // Neither Worker nor main-thread switches to embedded!
-        const p2 = workerClient.solveLp("Maximize\n obj: x\nEnd\n");
+        const p2 = workerClient.solveLp("Maximize\n obj: x\nEnd\n", { useWorker: true });
         await vi.waitFor(() => expect(w1.messages).toHaveLength(2));
         expect(w1.messages[1].data.embeddedWasmBinary).toBeUndefined();
         expect(w1.messages[1].data.options.wasmUrl).toBe("https://cdn.example/solvers/highs.wasm");

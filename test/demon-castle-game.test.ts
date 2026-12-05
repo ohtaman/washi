@@ -1,4 +1,18 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("../src/modeler/solvers/highs/worker-client.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../src/modeler/solvers/highs/worker-client.js")
+  >();
+  return {
+    ...actual,
+    solveLp: (lpString: string, options?: Parameters<typeof actual.solveLp>[1]) =>
+      actual.solveLp(
+        lpString,
+        options?.useWorker ? { ...options, useWorker: false } : options
+      ),
+  };
+});
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {

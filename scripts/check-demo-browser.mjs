@@ -310,6 +310,33 @@ export async function runBrowserVerification() {
     assert(!unsatDisplay.text.includes("crew_limit"), `Did not expect unrelated crew_limit in unsatCore: ${unsatDisplay.text}`);
     console.log(`   Pumpkin CP solved makespan=${pumpkinObj} and extracted Unsat Core cleanly!`);
 
+    // Verify selected default solver (#solver-select = pumpkin) forwards into playground-worker
+    // even when pasted code instantiates `new Model()` without an explicit solver option.
+    await page.fill(
+      "#code-editor",
+      [
+        'const m = new Model("WorkerDefaultSolverCheck");',
+        'const a = m.bool("a");',
+        'const b = m.bool("b");',
+        'm.constraint(a, "rule_a");',
+        'm.constraint(not(a), "rule_not_a");',
+        'm.constraint(b, "unrelated_b");',
+        'await m.check();',
+      ].join("\n")
+    );
+    await runAndWait(page);
+    await page.waitForFunction(() => {
+      const el = document.getElementById("metric-status");
+      return el && el.textContent?.trim() === "Unsat";
+    }, { timeout: 20_000 });
+    const workerDefaultUnsat = await page.evaluate(
+      () => document.getElementById("unsat-core-list")?.textContent ?? ""
+    );
+    assert(workerDefaultUnsat.includes("rule_a"), `Expected rule_a from Pumpkin unsatCore, got: ${workerDefaultUnsat}`);
+    assert(workerDefaultUnsat.includes("rule_not_a"), `Expected rule_not_a from Pumpkin unsatCore, got: ${workerDefaultUnsat}`);
+    assert(!workerDefaultUnsat.includes("unrelated_b"), `Did not expect unrelated_b, got: ${workerDefaultUnsat}`);
+    console.log("   Selected default solver (pumpkin) forwarded into Playground worker cleanly!");
+
     // Reset solver select back to default for subsequent tests
     await page.selectOption("#solver-select", "highs");
     await page.waitForTimeout(300);
@@ -533,6 +560,27 @@ export async function runBrowserVerification() {
     assert.equal(mobileTheme.thWhiteSpace, "nowrap", "Mobile table headers must not wrap into single-character vertical stacks");
     await theoryPage.close();
     console.log("   Theory Articles Honshu desktop and simplified mobile styles verified!");
+
+    // 12. Test Optimization N Exercises (/exercises/) WaSHI Worker Isolation (HiGHS & Z3)
+    console.log("12. Testing /exercises/ WaSHI Web Worker execution across HiGHS (001) and Z3 (041)...");
+    const exPage = await context.newPage();
+    const exErrors = [];
+    exPage.on("pageerror", (err) => exErrors.push(String(err)));
+    exPage.on("console", (msg) => {
+      if (msg.type() === "error") exErrors.push(msg.text());
+    });
+
+    for (const probId of ["001", "041"]) {
+      await exPage.goto(`http://localhost:${port}/exercises/?id=${probId}`, { waitUntil: "networkidle" });
+      await exPage.waitForSelector('button[data-action="solution"][data-runtime="washi"]', { timeout: 10_000 });
+      await exPage.click('button[data-action="solution"][data-runtime="washi"]');
+      await exPage.click('button[data-action="solution"][data-runtime="washi"]');
+      await exPage.click('button[data-action="run"][data-runtime="washi"]');
+      await exPage.waitForSelector("#judge-results .is-ac", { timeout: 30_000 });
+    }
+    assert.deepEqual(exErrors, [], `Unexpected console/page errors on /exercises/: ${exErrors.join("; ")}`);
+    await exPage.close();
+    console.log("   /exercises/ WaSHI HiGHS (001) and Z3 (041) executed and passed AC cleanly inside dedicated Web Worker!");
 
     console.log("\nAll browser verification checks PASSED successfully!");
   } finally {

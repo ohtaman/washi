@@ -10,9 +10,9 @@ import {
 import { data as highlightedByLocale } from "./heroExamples.data";
 import {
   formatSnippetStatus,
-  runWashiSnippet,
   type SnippetRunPhase,
 } from "../utils/runSnippet";
+import { runWashiSnippetInWorker } from "../utils/snippet-worker-client";
 import { useComponentTranslations } from "../locales/index";
 
 const { lang } = useData();
@@ -54,7 +54,7 @@ async function runHeroCode() {
 
   try {
     const rawCode = buildHeroSnippetCode(localeKey.value);
-    const res = await runWashiSnippet(rawCode, {
+    const res = await runWashiSnippetInWorker(rawCode, {
       onPhase: (phase) => {
         runPhase.value = phase;
       },

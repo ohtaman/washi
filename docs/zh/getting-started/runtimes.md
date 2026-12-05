@@ -5,8 +5,8 @@ WaSHI 无需本地原生编译，即可跨多种 JavaScript / TypeScript 运行�
 | 目标环境 | 入口点 | Worker 与响应头要点 |
 | --- | --- | --- |
 | **Node.js、Bun、Deno** | `@ohtaman/washi`（Deno 使用 `npm:@ohtaman/washi`） | 直接从本地包加载 `.wasm`，无需 HTTP 响应头。 |
-| **Vite、Next.js、Webpack、Rollup** | `@ohtaman/washi` | HiGHS 与 Pumpkin 默认在 Web Worker 中运行。 |
-| **Tauri、Capacitor、PWA** | `@ohtaman/washi`（标准 Vite 构建） | 支持离线运行；在内容安全策略（`CSP`）中配置 `script-src` 的 `'wasm-unsafe-eval'` 与 `worker-src 'self' blob:`（或传入 `{ useWorker: false }`）。 |
+| **Vite、Next.js、Webpack、Rollup** | `@ohtaman/washi` | HiGHS 与 Pumpkin 默认在调用线程（`useWorker: false`）执行；如需放入 Web Worker 后台求解，请传入 `{ useWorker: true }`。 |
+| **Tauri、Capacitor、PWA** | `@ohtaman/washi`（标准 Vite 构建） | 支持离线运行；在内容安全策略（`CSP`）的 `script-src` 中加入 `'wasm-unsafe-eval'`（若启用 `{ useWorker: true }`，还需加上 `worker-src 'self' blob:`）。 |
 | **浏览器 ESM（`<script type="module">`）** | `dist/browser/washi.js` | 自托管时请完整保留 `dist/browser/` 目录下的全部文件。 |
 | **单文件 HTML / CDN（`<script>`）** | `dist/browser/washi.min.js` | 暴露全局 `window.Washi`；CDN 版可直接通过 `file://` 打开。 |
 
@@ -85,14 +85,14 @@ export async function runOptimization() {
 
 由于建模器（JS/TS）与内置求解器（WebAssembly）全部在客户端本地运行，`vite build` 生成的静态产物无需后端服务，可直接部署到 GitHub Pages、Cloudflare Pages、Vercel 或 Netlify。HiGHS、Pumpkin 与 GLPK 均无需特殊 HTTP 响应头（Z3 的要求见下文“离线、内网与严格 CSP 环境部署”）。
 
-#### 后台 Web Worker 执行（默认）
+#### 默认调用线程执行与按需启用 Web Worker
 
-在浏览器中，**HiGHS** 与 **Pumpkin** 默认在专用 Web Worker 中执行。这样在求解 `LP`、`MIP`、`QP` 与 `CP` 模型时不会阻塞主 UI 线程，同时支持 `onProgress` 回调与 `AbortSignal` 取消。
+在浏览器与 Node.js 中，**HiGHS** 与 **Pumpkin** 默认均在调用线程运行（`useWorker: false`）。因此，在严格 CSP（`worker-src 'none'`）、`file://` 或无源沙箱 iframe 中，无需任何额外配置即可运行 `LP`、`MIP`、`QP` 与 `CP` 求解。
 
-如果环境限制使用 Web Worker 或希望在主线程执行，可传入 `useWorker: false`：
+如需在交互式浏览器 UI 中将耗时求解放入专用 Web Worker 以避免阻塞界面渲染、支持 `onProgress` 实时重绘以及允许 `AbortSignal` 立即强制终止正在运行的求解，可显式传入 `{ useWorker: true }`（在 Node.js 或不支持浏览器 Web Worker 的环境中传入会报错）。在跨源 CDN 场景下启用 `{ useWorker: true }` 时，WaSHI 也会自动通过轻量级 ES 模块 `Blob` 引导跨源 Worker：
 
 ```typescript
-await m.solve({ useWorker: false });
+await m.solve({ useWorker: true });
 ```
 
 #### 自定义 WASM 资源 URL
@@ -152,13 +152,13 @@ export default function OptimizerComponent() {
 
 标准 Vite 前端会将 **HiGHS** 与 **Pumpkin** 打包为静态资源以供离线运行。它们无需本地原生编译，即可运行于 Tauri（`tauri://localhost` / `http://tauri.localhost`）、Capacitor 移动 WebView 与离线 PWA。
 
-在 `tauri.conf.json` 的 `CSP` 字符串中加入 `'wasm-unsafe-eval'` 与 `worker-src 'self' blob:`。若传入 `{ useWorker: false }` 在主线程运行，可省略 `worker-src`（完整指令说明见下文 CSP 表格）：
+在 `tauri.conf.json` 中，默认调用线程模式下只需在 `CSP` 的 `script-src` 加入 `'wasm-unsafe-eval'` 即可（无需 `worker-src`）；如显式启用 `{ useWorker: true }`，再补充 `worker-src 'self' blob:`（完整指令说明见下文 CSP 表格）：
 
 ```json
 {
   "app": {
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
     }
   }
 }
@@ -243,16 +243,11 @@ export default function OptimizerComponent() {
 </html>
 ```
 
-### 跨源 CDN Worker 引导
-
-在标准的 `http://` 与 `https://` 源下，浏览器会拦截直接调用 `new Worker("https://cdn...")`。WaSHI 会通过轻量级 ES 模块 `Blob` 引导脚本自动桥接跨源 CDN Worker。
-
 ### 直接打开本地 `.html` 文件（`file://`）
 
 | 场景 | 行为与前提条件 |
 | --- | --- |
 | **CDN 脚本** | 从 HTTPS CDN 加载的 `washi.min.js` 已同时包含 HiGHS 与 Pumpkin，双击本地 `.html` 文件（`file://`）即可直接运行，无需本地服务器。 |
-| **不透明源（`window.origin === "null"`）** | 在 `file://` 页面或未设置 `allow-same-origin` 的沙箱 `<iframe>` 下，未指定 `useWorker` 时 WaSHI 会自动在主线程运行 HiGHS 与 Pumpkin。 |
 | **自托管 `.wasm` 与 Z3** | 浏览器会拦截 `file://` 下本地 `.wasm` 的 `fetch()` 请求，因此需通过 `http://` 或 `https://` 托管。使用 Z3 还需满足下文的跨源隔离要求。 |
 | **单文件离线 HTML + npm 库** | 如需将 `@ohtaman/washi`（HiGHS 与 Pumpkin）及第三方 npm 库打包为可直接在 `file://` 运行、零网络请求的单个 `index.html`，请参考 `washi` 技能中的 [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md)。 |
 
@@ -264,7 +259,7 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 
 ### 1. 完整部署 `dist/browser/` 目录
 
-请将 `node_modules/@ohtaman/washi/dist/browser/` 整个目录原样复制到您的静态服务器。即使是传统 `<script>` 版的 `washi.min.js`，只要未传入 `{ useWorker: false }`，默认也会将 `solvers/highs-worker.js` 与 `solvers/pumpkin-worker.js` 作为 Web Worker 启动。ESM 入口文件与这些 Worker 脚本均会通过相对路径引用 `dist/browser/` 下的带哈希 `*.js` 分块。
+请将 `node_modules/@ohtaman/washi/dist/browser/` 整个目录原样复制到您的静态服务器。当显式传入 `{ useWorker: true }` 时，ESM 模块与传统 `<script>` 版的 `washi.min.js` 均会将 `solvers/highs-worker.js` 与 `solvers/pumpkin-worker.js` 作为 Web Worker 启动。ESM 入口文件与这些 Worker 脚本均会通过相对路径引用 `dist/browser/` 下的带哈希 `*.js` 分块。
 
 | 产物 | `dist/browser/` 下的必需文件 |
 | --- | --- |
@@ -279,17 +274,16 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 | 指令 | 所需配置值 | 作用 |
 | --- | --- | --- |
 | `script-src` | `'wasm-unsafe-eval'` | 允许编译 WebAssembly 模块。 |
-| `worker-src` | `'self' blob:` | 允许默认 Web Worker 与 CDN `Blob` Worker 引导。 |
-| `worker-src`（禁用 `blob:` 时） | 仅 `'self'` | 从同源托管 `solvers/highs-worker.js` / `solvers/pumpkin-worker.js`，或传入 `{ useWorker: false }`。 |
+| `worker-src` *（仅 `{ useWorker: true }` 时）* | `'self' blob:` | 可选：仅当显式开启 Web Worker 时需要（同源部署仅 `'self'` 即可；默认的 `useWorker: false` 下可省略或设为 `'none'`）。 |
 
 ### 3. 禁用 `fetch()` 的严格 CSP 环境（`connect-src 'none'`） {#csp-fetch-free}
 
-在 **Claude.ai Artifacts**（编辑界面与公开分享链接）、**ChatGPT 内联可视化** 与 **Codex 内联可视化** 等托管 AI 沙箱中，环境允许加载 CDN 脚本（`script-src`），但会通过 `connect-src 'none'` 拦截 `.wasm` 的 `fetch()`，同时通过 `worker-src` 禁止 Web Worker。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因尝试 `fetch()` `.wasm` 文件而启动失败。
+在 **Claude.ai Artifacts**（编辑界面与公开分享链接）、**ChatGPT 内联可视化** 与 **Codex 内联可视化** 等托管 AI 沙箱中，环境允许加载 CDN 脚本（`script-src`），但会通过 `connect-src 'none'` 拦截 `.wasm` 的 `fetch()`。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因尝试 `fetch()` `.wasm` 文件而启动失败。
 
 此时只需在首次调用 `solve()`、`check()` 或 `warmup*()` **之前**加载自注册内联 WASM 包（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` 与 `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`），无需手写 base64 解码或 binary setter。由于内联包不包含 `import` / `export` 语句，同一文件可同时用于 ESM 与传统 `<script>` 标签，且默认加载器不会引用它们，因此常规打包工具与 Node.js 用户不会承担额外体积：
 
 ```html
-<!-- 方式 A（推荐）：ESM (<script type="module">) + { useWorker: false } -->
+<!-- 方式 A（推荐）：ESM (<script type="module">) -->
 <script type="module">
   import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
   import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
@@ -301,7 +295,7 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
   m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
   m.constraint(expr`${x} + 2 * ${y} <= 40`);
   m.constraint(expr`2 * ${x} + ${y} <= 50`);
-  await m.solve({ useWorker: false, timeLimit: 5 }); // 在所有受支持的 AI 沙箱中均可稳定运行
+  await m.solve({ timeLimit: 5 }); // 在所有受支持的 AI 沙箱中均可稳定运行
 </script>
 
 <!-- 方式 B：传统 <script> 标签（动态注入沙箱下请优先使用方式 A） -->
@@ -317,31 +311,27 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
     m.objective(maximize(expr`30 * ${x} + 50 * ${y}`));
     m.constraint(expr`${x} + 2 * ${y} <= 40`);
     m.constraint(expr`2 * ${x} + ${y} <= 50`);
-    await m.solve({ useWorker: false, timeLimit: 5 }); // 无 fetch()、无 Blob URL、无 Worker
+    await m.solve({ timeLimit: 5 }); // 无 fetch()、无 Blob URL、无 Worker
   })();
 </script>
 ```
 
 #### 托管 AI 沙箱兼容性（实测验证）
 
-| 环境 | `fetch(.wasm)` | `*-inline.js` + `{ useWorker: false }` | `useWorker: true` | 推荐方案 |
+| 环境 | `fetch(.wasm)` | `*-inline.js` | `{ useWorker: true }` | 推荐方案 |
 | --- | :---: | :---: | :---: | --- |
-| **Claude.ai Artifacts**（编辑与公开分享链接） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js` + `{ useWorker: false }`） |
-| **ChatGPT 内联可视化**（`codex-inline-visualization-*`） | 被拦截 | 可用（ESM 稳定；传统脚本冷加载可能竞态） | 被拦截 | 方式 A（ESM + `*-inline.js` + `{ useWorker: false }`） |
-| **Codex 内联可视化**（`codex-sandbox://...`） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js` + `{ useWorker: false }`） |
-| **Gemini Canvas 与 Google Sites**（一键发布） | 可用 | 可用（ESM 与传统脚本） | 可用 | 方式 A 通用，也可直接采用默认 `useWorker: true` |
+| **Claude.ai Artifacts**（编辑与公开分享链接） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
+| **ChatGPT 内联可视化**（`codex-inline-visualization-*`） | 被拦截 | 可用（ESM 稳定；传统脚本冷加载可能竞态） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
+| **Codex 内联可视化**（`codex-sandbox://...`） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
+| **Gemini Canvas 与 Google Sites**（一键发布） | 可用 | 可用（ESM 与传统脚本） | 可用 | 方式 A 通用，也支持 `{ useWorker: true }` |
 | **Antigravity HTML 工件预览** | 被拦截（屏蔽外部 CDN） | 被拦截（CSP 缺少 `'wasm-unsafe-eval'`） | 被拦截 | 通过本地服务器 + 内置浏览器预览，或在 Chrome/Safari 中打开 `.html` |
-| **本地浏览器 `file://`**（Chrome / Safari） | 通过 HTTPS CDN 可用 | 可用（CDN 版或 Vite 离线单文件） | 自动主线程 | CDN 方式 A，或 [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
+| **本地浏览器 `file://`**（Chrome / Safari） | 通过 HTTPS CDN 可用 | 可用（CDN 版或 Vite 离线单文件） | 被拦截 | CDN 方式 A，或 [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
 
 - **为何优先推荐方式 A（ESM）而非方式 B（传统 `<script>`）**：在会将 HTML 动态注入 DOM 的沙箱（如 ChatGPT 内联可视化）中，传统 `<script src>` 尚未下载完成时后续内联脚本就可能先执行，或错过 `window` 的 `load` 事件；而 ESM `import` 会严格等待所有依赖模块加载完毕后再执行。
 - **初始化语义**：请在首次求解器初始化（`solve()`、`check()` 或 `warmup*()`）之前加载 `*-inline.js`。在首次初始化之前，核心包（`washi.js` / `washi.min.js`）与 `*-inline.js` 的加载顺序无关紧要。一旦首次初始化选定了默认 WASM 来源，WaSHI 会锁定该选择并在后续忽略延迟加载的内联包，以确保主线程与 Worker 行为一致。
-- **Web Worker 模式**：在 `useWorker: true` 模式下，WaSHI 会在每个 Worker 实例启动时通过 `postMessage` 传递一次内嵌字节，因此 Worker 内也不会调用 `fetch()`。若 `worker-src` 禁止 `blob:` 或禁用 Worker，请传入 `{ useWorker: false }`。
+- **Web Worker 模式**：当开启 `{ useWorker: true }` 时，WaSHI 会在每个 Worker 实例启动时通过 `postMessage` 传递一次内嵌字节，因此 Worker 内也不会调用 `fetch()`（需要允许 `worker-src blob:` 或同源 Worker）。
 - **GLPK 与 Z3**：**GLPK**（`solvers/glpk.js`）已内置 WASM，无需 `fetch()`。**Z3** 依赖 `SharedArrayBuffer` 与跨源隔离响应头（见下文）。
-
-> [!TIP]
-> **如何在 `useWorker: true` 与 `useWorker: false` 之间选择**：
-> - **在普通 Web 应用、Vite/Next.js、Gemini Canvas、Google Sites** 等允许 Web Worker 的环境中，请保留**默认的 `useWorker: true`**。Web Worker 可防止界面卡顿、支持通过 `AbortSignal` 立即终止求解、支持 `onProgress` 实时重绘，并隔离求解器崩溃。
-> - **仅在禁止 Web Worker 的受限沙箱中**（Claude.ai Artifacts、ChatGPT/Codex 内联可视化、`file://` 页面）使用 `{ useWorker: false }`。主线程求解会阻塞页面渲染与点击响应、无法在求解中途通过 `AbortSignal` 强制中断或实时刷新进度、且缺乏 Worker 崩溃隔离，因此请务必设置合理的 `timeLimit`（例如 `timeLimit: 5`），并在显示加载提示后让出一帧再开始求解。
+- **主线程响应性**：在主线程运行较复杂的求解时，请设置合理的 `timeLimit`（例如 `timeLimit: 5`）并在显示加载提示后让出一帧再开始求解；在常规 `http(s):` 交互式 Web 应用中可传入 `{ useWorker: true }` 以避免阻塞界面。
 
 ### 4. 开启跨源隔离（仅限使用 Z3 时）
 

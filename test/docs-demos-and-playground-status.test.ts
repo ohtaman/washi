@@ -535,6 +535,24 @@ describe("Component Locale Key Parity (docs/.vitepress/theme/locales/components.
   });
 });
 
+function createNodeDemoClient() {
+  class NodeDemoModel extends Washi.Model {
+    override async solve(...args: Parameters<InstanceType<typeof Washi.Model>["solve"]>) {
+      const [first, second] = args;
+      const opts =
+        first && typeof first === "object" && !("solve" in first)
+          ? first
+          : second;
+      expect((opts as { useWorker?: boolean } | undefined)?.useWorker).toBe(true);
+      if (first && typeof first === "object" && !("solve" in first)) {
+        return super.solve({ ...first, useWorker: false }, second);
+      }
+      return super.solve(first, { ...(second || {}), useWorker: false });
+    }
+  }
+  return { ...Washi, Model: NodeDemoModel };
+}
+
 describe("ShiftSchedulingDemo.vue Honest Status & Unsat Core Diagnosis", () => {
   it("removes inferLocalConflict completely from ShiftSchedulingDemo.vue", () => {
     const sfcPath = path.resolve(
@@ -554,7 +572,7 @@ describe("ShiftSchedulingDemo.vue Honest Status & Unsat Core Diagnosis", () => {
       if (needZ3) {
         throw new Error("Z3 must not be loaded when crossOriginIsolated is false");
       }
-      return Washi;
+      return createNodeDemoClient();
     });
 
     const lang = ref("en-US");
@@ -610,7 +628,7 @@ describe("ShiftSchedulingDemo.vue Honest Status & Unsat Core Diagnosis", () => {
       if (needZ3) {
         Z3Module.registerZ3Solver();
       }
-      return Washi;
+      return createNodeDemoClient();
     });
 
     const lang = ref("en-US");
@@ -709,7 +727,7 @@ describe("ShiftSchedulingDemo.vue Honest Status & Unsat Core Diagnosis", () => {
       {
         vue: Vue,
         vitepress: { useData: () => ({ lang: ref("en-US") }) },
-        "./washiClient": { getWashiClient: async () => Washi },
+        "./washiClient": { getWashiClient: async () => createNodeDemoClient() },
         "../locales/index": LocalesModule,
       }
     );
@@ -766,7 +784,7 @@ describe("PortfolioQpDemo.vue & EcommerceCouponDemo.vue Honest Status & Error Ha
       {
         vue: Vue,
         vitepress: { useData: () => ({ lang }) },
-        "./washiClient": { getWashiClient: async () => Washi },
+        "./washiClient": { getWashiClient: async () => createNodeDemoClient() },
         "../locales/index": LocalesModule,
       }
     );
@@ -830,7 +848,7 @@ describe("PortfolioQpDemo.vue & EcommerceCouponDemo.vue Honest Status & Error Ha
       {
         vue: Vue,
         vitepress: { useData: () => ({ lang }) },
-        "./washiClient": { getWashiClient: async () => Washi },
+        "./washiClient": { getWashiClient: async () => createNodeDemoClient() },
         "../locales/index": LocalesModule,
       }
     );

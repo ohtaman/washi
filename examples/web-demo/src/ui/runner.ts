@@ -7,18 +7,81 @@ import { Z3Solver, registerZ3Solver } from "../../../../src/modeler/solvers/z3.j
 registerGLPKSolver();
 registerZ3Solver();
 
+export interface PlaygroundVarSnapshot {
+  name: string;
+  type: string;
+  value: number | boolean | null;
+  reducedCost: number | null;
+  lb: number;
+  ub: number;
+}
+
+export interface PlaygroundModelSnapshot {
+  status: string;
+  hasPrimalSolution: boolean;
+  objectiveValue: number | null;
+  conflicts: string[];
+  unsatCore: string[];
+  lpString: string | null;
+  lpError: string | null;
+  variables: PlaygroundVarSnapshot[];
+}
+
 export interface ExecutionResult {
   success: boolean;
   logs: string[];
   model?: Modeler.Model;
+  modelSnapshot?: PlaygroundModelSnapshot;
   error?: string;
   runTime?: number;
+}
+
+export function createPlaygroundModelSnapshot(model: Modeler.Model): PlaygroundModelSnapshot {
+  let lpString: string | null = null;
+  let lpError: string | null = null;
+  try {
+    lpString = model.toLpString();
+  } catch (err) {
+    lpError = err instanceof Error ? err.message : String(err);
+  }
+
+  const variables: PlaygroundVarSnapshot[] = [];
+  for (const v of model.variables.values()) {
+    const rawVal =
+      v.type === "Boolean" ? (model.values.get(v.name) ?? null) : (v.value ?? null);
+    variables.push({
+      name: v.name,
+      type: v.type,
+      value: typeof rawVal === "boolean" || typeof rawVal === "number" ? rawVal : null,
+      reducedCost: typeof v.reducedCost === "number" ? v.reducedCost : null,
+      lb: v.lb,
+      ub: v.ub,
+    });
+  }
+
+  return {
+    status: model.status,
+    hasPrimalSolution: Boolean(model.hasPrimalSolution),
+    objectiveValue: typeof model.objectiveValue === "number" ? model.objectiveValue : null,
+    conflicts: Array.isArray(model.conflicts) ? [...model.conflicts] : [],
+    unsatCore: Array.isArray(model.unsatCore) ? [...model.unsatCore] : [],
+    lpString,
+    lpError,
+    variables,
+  };
+}
+
+export interface ExecuteModelCodeOptions {
+  defaultSolver?: string;
 }
 
 /**
  * Execute user JavaScript code inside the browser with the HiGHS Web Modeler environment
  */
-export async function executeModelCode(code: string): Promise<ExecutionResult> {
+export async function executeModelCode(
+  code: string,
+  options: ExecuteModelCodeOptions = {}
+): Promise<ExecutionResult> {
   const logs: string[] = [];
   const originalLog = console.log;
   const originalWarn = console.warn;
@@ -42,6 +105,9 @@ export async function executeModelCode(code: string): Promise<ExecutionResult> {
   const startTime = performance.now();
 
   try {
+    if (options.defaultSolver) {
+      Modeler.setDefaultSolver(options.defaultSolver);
+    }
     console.log = customLog;
     console.warn = customWarn;
     console.error = customError;
@@ -91,6 +157,7 @@ export async function executeModelCode(code: string): Promise<ExecutionResult> {
       success: true,
       logs,
       model: primaryModel,
+      ...(primaryModel ? { modelSnapshot: createPlaygroundModelSnapshot(primaryModel) } : {}),
       runTime: duration,
     };
   } catch (err: any) {

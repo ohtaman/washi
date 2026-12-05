@@ -1,6 +1,20 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../src/modeler/solvers/highs/worker-client.js", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../src/modeler/solvers/highs/worker-client.js")
+  >();
+  return {
+    ...actual,
+    solveLp: (lpString: string, options?: Parameters<typeof actual.solveLp>[1]) =>
+      actual.solveLp(
+        lpString,
+        options?.useWorker ? { ...options, useWorker: false } : options
+      ),
+  };
+});
 import { FENCE_SVG } from "../examples/web-demo/games/mofumofu-sheep/fence-icon.js";
 import { pastureAudio } from "../examples/web-demo/games/mofumofu-sheep/audio.js";
 import {

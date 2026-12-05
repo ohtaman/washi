@@ -133,20 +133,20 @@ Once a CLI script produces verified results—or directly inside an AI HTML prev
 
 ### Hosted AI Previews & Instant URL Sharing (`*-inline.js` + ESM)
 
-Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `solvers/pumpkin-inline.js`) via **ESM (`<script type="module">`)** with `{ useWorker: false, timeLimit: 5 }`. This single pattern avoids both `connect-src 'none'` `.wasm` `fetch()` blocks and `worker-src` Worker blocks across **Claude.ai Artifacts**, **ChatGPT / Codex inline visualizations**, **Gemini Canvas**, and **Google Sites**:
+Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `solvers/pumpkin-inline.js`) via **ESM (`<script type="module">`)** with `{ timeLimit: 5 }`. This single pattern avoids `connect-src 'none'` `.wasm` `fetch()` blocks across **Claude.ai Artifacts**, **ChatGPT / Codex inline visualizations**, **Gemini Canvas**, and **Google Sites**:
 
 ```text
 Create a self-contained single-file HTML optimization app using @ohtaman/washi via ESM (<script type="module">) and inline WASM packs so it runs with zero .wasm fetch() calls inside hosted AI sandboxes:
 - Import Model, expr, maximize from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js".
 - Import side-effect packs "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" and "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js" before solving.
-- Pass { useWorker: false, timeLimit: 5 } in m.solve(...) and m.check(...), and verify every feasible solve with m.verify().
-- Include interactive sliders/inputs, optimal results, and conflict diagnosis via await m.check({ solver: "pumpkin", useWorker: false }) when infeasible.
+- Pass { timeLimit: 5 } in m.solve(...) and m.check(...), and verify every feasible solve with m.verify().
+- Include interactive sliders/inputs, optimal results, and conflict diagnosis via await m.check({ solver: "pumpkin" }) when infeasible.
 ```
 
 **Verified sharing workflows by platform**:
-- **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js` + `{ useWorker: false }` required); share the published URL directly or download the `.html` file.
-- **Gemini Canvas**: Verified with both `useWorker: false` and default `useWorker: true`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
-- **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js` + `{ useWorker: false }` required; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
+- **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js`); share the published URL directly or download the `.html` file.
+- **Gemini Canvas**: Verified with both the default calling-thread mode and `{ useWorker: true }`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
+- **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js`; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
 - **Antigravity**: The built-in HTML artifact preview omits `'wasm-unsafe-eval'` from its CSP (so WebAssembly cannot compile inside the preview pane); preview via a local server in the built-in browser or open the exported `.html` in Chrome/Safari.
 
 ### Zero-Server Single-File `.html` Tool (`file://` Double-Click & Zero-Network Offline)
@@ -164,22 +164,18 @@ For a **zero-network, completely offline** single-file `.html` bundling `@ohtama
 
 ```text
 Read skills/washi/references/single-html.md (or node_modules/@ohtaman/washi/skills/washi/references/single-html.md) and package this @ohtaman/washi app as a zero-network single-file dist/index.html using Vite + vite-plugin-singlefile + gzipped WASM.
-- Bundle only the required solvers (HiGHS and/or Pumpkin), pass { useWorker: false, timeLimit: 5 }, and assert m.verify().valid === true.
+- Bundle only the required solvers (HiGHS and/or Pumpkin), pass { timeLimit: 5 }, and assert m.verify().valid === true.
 - Verify that dist/index.html runs over file:// in headless Chromium with zero external HTTP requests and zero console errors.
 ```
 
-**`file://` & `useWorker` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`—under `window.origin === "null"`, WaSHI automatically falls back to main-thread execution. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
-
-> [!TIP]
-> **When to keep `useWorker: true` (default) vs. `{ useWorker: false }`**:
-> Keep default `useWorker: true` on normal `http(s):` web apps, Gemini Canvas, and Google Sites so solving never freezes the UI, supports immediate `AbortSignal` termination, repaints `onProgress` live, and isolates crashes. Use `{ useWorker: false }` (alongside a `timeLimit` guardrail) only in Worker-restricted sandboxes (Claude Artifacts, ChatGPT/Codex inline visualizations) and offline `file://` builds.
+**`file://` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation. Pass `{ useWorker: true }` in interactive `http(s):` apps when long solves should run off the UI thread; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
 
 ### Offline Desktop & Mobile Apps (Vite + Tauri / Capacitor / PWA)
 
 ```text
 Wrap this Vite + TypeScript @ohtaman/washi application as an offline desktop/mobile app using bundled HiGHS (or { solver: "pumpkin" }) with zero backend server and zero native solver compilation.
 - Keep all solver execution client-side via @ohtaman/washi.
-- Configure Content Security Policy to allow WebAssembly compilation ('wasm-unsafe-eval' in script-src) and Web Workers (worker-src 'self' blob:).
+- Configure Content Security Policy to allow WebAssembly compilation ('wasm-unsafe-eval' in script-src) and, only if using { useWorker: true }, Web Workers (worker-src 'self' blob:).
 ```
 
 **WebView notes**: Standard Vite builds bundle your solver `.wasm` assets for offline execution in Tauri, Capacitor, and PWAs. Allow `'wasm-unsafe-eval'` in `script-src` (plus `worker-src 'self' blob:` for Web Workers); see [Runtime Environments](./runtimes.md) for a `tauri.conf.json` example.

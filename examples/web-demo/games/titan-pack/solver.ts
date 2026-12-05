@@ -24,7 +24,8 @@ export interface TitanSolveResult {
  */
 export async function solveTitanPack(
   puzzle: Pick<PuzzleResult, "cols" | "rows" | "parts">,
-  lockedPlacements: readonly TitanPlacement[] = []
+  lockedPlacements: readonly TitanPlacement[] = [],
+  options?: { useWorker?: boolean }
 ): Promise<TitanSolveResult> {
   const startTime = performance.now();
   const { cols, rows, parts } = puzzle;
@@ -165,7 +166,10 @@ export async function solveTitanPack(
     }
   }
 
-  const status = await model.solve({ solver: "highs" });
+  const status = await model.solve({
+    solver: "highs",
+    ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),
+  });
   const solveTimeMs = Math.max(1, Math.round(performance.now() - startTime));
   const report = model.verify();
 

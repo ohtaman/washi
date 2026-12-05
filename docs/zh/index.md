@@ -20,7 +20,7 @@ hero:
 features:
   - icon: 🌐
     title: WebAssembly 零原生依赖运行
-    details: 无需 Python 服务或本地 C/C++ 编译，直接在浏览器（Web Worker）与 Node.js 中本地求解优化模型。
+    details: 无需 Python 服务或本地 C/C++ 编译，直接在浏览器（主线程 / Web Worker）与 Node.js 中本地求解优化模型。
     link: /zh/getting-started/runtimes
     linkText: 运行时环境与部署配置
   - icon: ✍️
