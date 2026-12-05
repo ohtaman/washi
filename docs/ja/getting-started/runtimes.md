@@ -323,7 +323,7 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 | **Claude.ai Artifacts**（編集・公開リンク） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`） |
 | **ChatGPT インライン可視化**（`codex-inline-visualization-*`） | 不可 | 動作（ESM 安定・Classic は初回競合あり） | 不可 | 方法 A（ESM + `*-inline.js`） |
 | **Codex インライン可視化**（`codex-sandbox://...`） | 不可 | 動作（ESM・Classic 両対応） | 不可 | 方法 A（ESM + `*-inline.js`） |
-| **Gemini Canvas / Google Sites**（ワンクリック公開） | 動作 | 動作（ESM・Classic 両対応） | 動作 | 方法 A は共通動作・`{ useWorker: true }` も利用可 |
+| **Gemini Canvas / Google Sites**（ワンクリック公開） | 動作 | 動作（ESM・Classic 両対応） | 動作（Classic `washi.min.js`） | 方法 A（既定 `useWorker: false`）は共通動作・`{ useWorker: true }` を使う場合は方法 B（`washi.min.js`） |
 | **Antigravity HTML アーティファクトプレビュー** | 不可（CDN 遮断） | 不可（CSP に `'wasm-unsafe-eval'` なし） | 不可 | ローカルサーバー＋内蔵ブラウザ、または Chrome/Safari で `.html` を開く |
 | **ローカルブラウザ `file://`**（Chrome / Safari） | HTTPS CDN 経由で動作 | 動作（CDN 版 / Vite オフライン版） | 不可 | CDN 方法 A、または [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
 
