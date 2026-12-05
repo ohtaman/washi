@@ -9,6 +9,8 @@ const docsDist = resolve(rootDir, "docs/.vitepress/dist");
 const demoDist = resolve(rootDir, "dist/demo");
 const siteDist = resolve(rootDir, "dist/site");
 
+const EXCLUDED_SITEMAP_SUBPATHS = new Set(["apps/ai-shift/"]);
+
 /**
  * Discovers standalone interactive routes (`demo/`, `apps/<name>/`, `games/<name>/`) inside `targetRoot`
  * and appends their canonical `<url><loc>...</loc></url>` entries to `sitemapXml`.
@@ -38,6 +40,7 @@ export function appendInteractiveRoutesToSitemap(
   }
 
   const extraUrlNodes = interactiveSubpaths
+    .filter((sub) => !EXCLUDED_SITEMAP_SUBPATHS.has(sub))
     .map((sub) => `${baseHostname}${sub}`)
     .filter((url) => !sitemapXml.includes(`<loc>${url}</loc>`))
     .map((url) => `<url><loc>${url}</loc></url>`)

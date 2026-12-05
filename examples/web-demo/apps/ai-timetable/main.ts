@@ -3529,8 +3529,6 @@ export function applyTimetableLang(lang: TimetableLang): void {
   const appsMobileLink = document.getElementById("nav-link-apps-mobile") as HTMLAnchorElement | null;
   if (appsMobileLink) appsMobileLink.href = appsHref;
 
-  setText("nav-link-aishift", ui.navAiShift);
-  setText("nav-link-aishift-mobile", ui.navAiShift);
   setText("btn-mobile-tutorial", ui.btnTutorial);
   $("ai-timetable-theme-btn").title = ui.themeToggleTitle;
 

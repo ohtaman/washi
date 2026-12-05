@@ -61,7 +61,6 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
       "https://washi.ohtaman.dev/",
       "https://washi.ohtaman.dev/demo/",
       "https://washi.ohtaman.dev/exercises/",
-      "https://washi.ohtaman.dev/apps/ai-shift/",
       "https://washi.ohtaman.dev/apps/ai-timetable-theory/",
       "https://washi.ohtaman.dev/apps/ai-timetable/",
       "https://washi.ohtaman.dev/games/demon-castle-shift-theory/",
@@ -71,6 +70,7 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
       "https://washi.ohtaman.dev/games/titan-pack-theory/",
       "https://washi.ohtaman.dev/games/titan-pack/",
     ]);
+    expect(locs).not.toContain("https://washi.ohtaman.dev/apps/ai-shift/");
 
     // Idempotent when called a second time
     expect(appendInteractiveRoutesToSitemap(augmented, webDemoRoot)).toBe(augmented);
@@ -139,6 +139,7 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
       const sitemap = fs.readFileSync(path.join(valid.siteDist, "sitemap.xml"), "utf8");
       expect(sitemap).toContain("https://washi.ohtaman.dev/demo/");
       expect(sitemap).toContain("https://washi.ohtaman.dev/exercises/");
+      expect(sitemap).not.toContain("https://washi.ohtaman.dev/apps/ai-shift/");
     } finally {
       fs.rmSync(valid.tmpRoot, { recursive: true, force: true });
     }
@@ -220,7 +221,7 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
     // Verify interactive Playground, Exercises, Apps, and Games routes are included in sitemap.xml
     expect(locMatches).toContain("https://washi.ohtaman.dev/demo/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/exercises/");
-    expect(locMatches).toContain("https://washi.ohtaman.dev/apps/ai-shift/");
+    expect(locMatches).not.toContain("https://washi.ohtaman.dev/apps/ai-shift/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/apps/ai-timetable/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/apps/ai-timetable-theory/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/games/demon-castle-shift/");
@@ -975,7 +976,7 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       expect(mdContent).toContain(`(${prefix}/examples/traveling-salesperson)`);
       expect(mdContent).toContain('href="/demo/" target="_self"');
       expect(mdContent).toContain(`href="/exercises/${exercisesQuery}" target="_self"`);
-      expect(mdContent).toContain('href="/apps/ai-shift/" target="_self"');
+      expect(mdContent).not.toContain("/apps/ai-shift/");
       expect(mdContent).toContain('href="/apps/ai-timetable/" target="_self"');
       expect(mdContent).toContain('href="/games/demon-castle-shift/" target="_self"');
       expect(mdContent).toContain('href="/games/mofumofu-sheep/" target="_self"');
@@ -1155,12 +1156,23 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       expect(html).toContain('hreflang="x-default" href="https://washi.ohtaman.dev/"');
       expect(html).toContain('href="/demo/" target="_self"');
       expect(html).toContain(`href="/exercises/${exercisesQuery}" target="_self"`);
-      expect(html).toContain('href="/apps/ai-shift/" target="_self"');
+      expect(html).not.toContain("/apps/ai-shift/");
       expect(html).toContain('href="/apps/ai-timetable/" target="_self"');
       expect(html).toContain('href="/games/demon-castle-shift/" target="_self"');
       expect(html).toContain('href="/games/mofumofu-sheep/" target="_self"');
       expect(html).toContain('href="/games/titan-pack/" target="_self"');
     }
+
+    for (const showcaseRel of [
+      "showcase/index.html",
+      "ja/showcase/index.html",
+      "zh/showcase/index.html",
+    ]) {
+      const scHtml = fs.readFileSync(path.resolve(siteDistPath, showcaseRel), "utf-8");
+      expect(scHtml).not.toContain("/apps/ai-shift/");
+      expect(scHtml).not.toContain("thumb-ai-shift.png");
+    }
+    expect(fs.existsSync(path.resolve(siteDistPath, "showcase/thumb-ai-shift.png"))).toBe(false);
 
     // Verify standalone interactive HTML entrypoints contain canonical links
     const entryHtmlList: string[] = [];

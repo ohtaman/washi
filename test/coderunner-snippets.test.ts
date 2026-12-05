@@ -755,23 +755,26 @@ describe("CodeRunner documentation snippets syntax validity", () => {
       const showcaseRaw = fs.readFileSync(showcasePath, "utf-8");
       expect(showcaseRaw).toContain(loc.sheepTitle);
 
+      expect(showcaseRaw).not.toContain("/apps/ai-shift/");
+      expect(showcaseRaw).not.toContain("thumb-ai-shift.png");
+
       const cardDivs = Array.from(
         showcaseRaw.matchAll(/<div\s+([^>]*\bclass="washi-showcase-card(?:\s+[^"]*)?"[^>]*)>/g),
         (m) => m[1]
       );
-      expect(cardDivs).toHaveLength(7);
+      expect(cardDivs).toHaveLength(6);
 
       const ctaAnchors = Array.from(
         showcaseRaw.matchAll(/<a\s+([^>]*class="washi-showcase-cta"[^>]*)>/g),
         (m) => m[1]
       );
-      expect(ctaAnchors).toHaveLength(7);
+      expect(ctaAnchors).toHaveLength(6);
 
       const thumbImgs = Array.from(
         showcaseRaw.matchAll(/<img\s+([^>]*class="washi-showcase-thumb-img"[^>]*)>/g),
         (m) => m[1]
       );
-      expect(thumbImgs).toHaveLength(7);
+      expect(thumbImgs).toHaveLength(6);
       for (const imgAttrs of thumbImgs) {
         const srcMatch = imgAttrs.match(/\bsrc="([^"]+)"/);
         expect(srcMatch, `Missing src in showcase thumbnail <img ${imgAttrs}>`).not.toBeNull();
@@ -813,7 +816,6 @@ describe("CodeRunner documentation snippets syntax validity", () => {
       expect(primaryHrefs).toEqual([
         "/demo/",
         expectedExercisesHref,
-        "/apps/ai-shift/",
         "/apps/ai-timetable/",
         "/games/demon-castle-shift/",
         "/games/mofumofu-sheep/",
@@ -893,12 +895,28 @@ describe("CodeRunner documentation snippets syntax validity", () => {
     expect(sheepIndexRaw).toContain('id="back-link"');
     expect(sheepIndexRaw).toContain('showcase');
 
+    expect(
+      fs.existsSync(path.resolve(process.cwd(), "docs/public/showcase/thumb-ai-shift.png"))
+    ).toBe(false);
+
     const timetableIndexRaw = fs.readFileSync(
       path.resolve(process.cwd(), "examples/web-demo/apps/ai-timetable/index.html"),
       "utf-8"
     );
     expect(timetableIndexRaw).toContain('id="nav-link-apps"');
     expect(timetableIndexRaw).toContain('showcase');
+    expect(timetableIndexRaw).not.toMatch(/href="[^"]*ai-shift/);
+    expect(timetableIndexRaw).not.toContain("nav-link-aishift");
+
+    for (const theoryRel of [
+      "examples/web-demo/apps/ai-timetable-theory/index.html",
+      "examples/web-demo/apps/ai-timetable-theory/locales/en.json",
+      "examples/web-demo/apps/ai-timetable-theory/locales/ja.json",
+      "examples/web-demo/apps/ai-timetable-theory/locales/zh.json",
+    ]) {
+      const theoryRaw = fs.readFileSync(path.resolve(process.cwd(), theoryRel), "utf-8");
+      expect(theoryRaw, `Unexpected ai-shift link in ${theoryRel}`).not.toContain("ai-shift");
+    }
 
     const demoIndexRaw = fs.readFileSync(
       path.resolve(process.cwd(), "examples/web-demo/demo/index.html"),
