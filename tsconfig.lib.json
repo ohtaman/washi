@@ -21,6 +21,7 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": [
+    "src/core.ts",
     "src/index.ts",
     "src/modeler/**/*",
     "src/decomposition/**/*"

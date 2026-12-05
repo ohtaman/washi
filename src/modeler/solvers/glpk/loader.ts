@@ -22,8 +22,8 @@ export async function getGlpk(): Promise<GlpkInstance> {
 
     try {
       if (isNode) {
-        // Do not make web consumers resolve the Node-only optional peer.
-        const mod = await import(/* webpackIgnore: true */ /* @vite-ignore */ "glpk.js/node");
+        const { loadNodeGlpk } = await import("./node-runtime.js");
+        const mod = await loadNodeGlpk();
         const loadGlpk = mod.default || mod;
         const instance = await loadGlpk();
         currentGlpkInstance = instance;

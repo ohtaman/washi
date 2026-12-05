@@ -7,8 +7,8 @@ WaSHI 无需本地原生编译，即可跨多种 JavaScript / TypeScript 运行�
 | **Node.js、Bun、Deno** | `@ohtaman/washi`（Deno 使用 `npm:@ohtaman/washi`） | 直接从本地包加载 `.wasm`，无需 HTTP 响应头。 |
 | **Vite、Next.js、Webpack、Rollup** | `@ohtaman/washi` | HiGHS 与 Pumpkin 默认在调用线程（`useWorker: false`）执行；如需放入 Web Worker 后台求解，请传入 `{ useWorker: true }`。 |
 | **Tauri、Capacitor、PWA** | `@ohtaman/washi`（标准 Vite 构建） | 支持离线运行；在内容安全策略（`CSP`）的 `script-src` 中加入 `'wasm-unsafe-eval'`（若启用 `{ useWorker: true }`，还需加上 `worker-src 'self' blob:`）。 |
-| **浏览器 ESM（`<script type="module">`）** | `dist/browser/washi.js` | 自托管时请完整保留 `dist/browser/` 目录下的全部文件。 |
-| **单文件 HTML / CDN（`<script>`）** | `dist/browser/washi.min.js` | 暴露全局 `window.Washi`；CDN 版可直接通过 `file://` 打开。 |
+| **浏览器 ESM（`<script type="module">`）** | `dist/washi.js` | 自托管时请保持 `dist/` 文件结构完整；跨源 CDN 加载时使用默认的 `useWorker: false`。 |
+| **单文件 HTML / CDN（`<script>`）** | `dist/washi.min.js` | 暴露全局 `window.Washi`；支持跨源 `{ useWorker: true }`，并可直接通过 `file://` 打开。 |
 
 ---
 
@@ -69,7 +69,7 @@ if (m.hasPrimalSolution) {
 
 ### 现代打包工具与静态站点发布
 
-包根导出（`@ohtaman/washi`）将 `import` 与 `default` 条件解析到 `./dist/lib/washi.js`（`types` 解析到 `./dist/types/index.d.ts`）。该统一 ESM 产物会在运行时自动识别 Node.js 与浏览器环境：
+包根导出（`@ohtaman/washi`）将 `node` 条件解析到 `./dist/washi.node.js`、`default` 条件（浏览器与打包工具）解析到 `./dist/washi.js`、`types` 解析到 `./dist/types/index.d.ts`，并共用去重后的单一核心分块（`dist/core-*.js`）与单份 `.wasm` 资产：
 
 ```typescript
 import { Model, maximize } from "@ohtaman/washi";
@@ -177,11 +177,11 @@ export default function OptimizerComponent() {
 
 ```html
 <script type="module">
-  // 从 npm CDN 加载（自托管时可使用 "./dist/browser/washi.js"，内置 HiGHS 与 Pumpkin）：
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  // 从 npm CDN 加载（自托管时可使用 "./dist/washi.js"，内置 HiGHS 与 Pumpkin）：
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
   // 可选求解器插件：
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.js";
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/glpk.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/z3.js";
 
   const m = new Model("BrowserESM");
   const x = m.integer("x", { lb: 0, ub: 100 });
@@ -215,8 +215,8 @@ export default function OptimizerComponent() {
     <h1>WaSHI Browser Optimization</h1>
     <pre id="output">Solving...</pre>
 
-    <!-- 通过 CDN 加载 WaSHI 核心 + 内置 HiGHS 与 Pumpkin（MIT）（自托管时可使用 "./dist/browser/washi.min.js"） -->
-    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+    <!-- 通过 CDN 加载 WaSHI 核心 + 内置 HiGHS 与 Pumpkin（MIT）（自托管时可使用 "./dist/washi.min.js"） -->
+    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 
     <script>
       (async () => {
@@ -257,15 +257,15 @@ export default function OptimizerComponent() {
 
 WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或严格 `CSP` 环境下自托管时，请完成以下三项配置：
 
-### 1. 完整部署 `dist/browser/` 目录
+### 1. 完整部署 `dist/` 目录
 
-请将 `node_modules/@ohtaman/washi/dist/browser/` 整个目录原样复制到您的静态服务器。当显式传入 `{ useWorker: true }` 时，ESM 模块与传统 `<script>` 版的 `washi.min.js` 均会将 `solvers/highs-worker.js` 与 `solvers/pumpkin-worker.js` 作为 Web Worker 启动。ESM 入口文件与这些 Worker 脚本均会通过相对路径引用 `dist/browser/` 下的带哈希 `*.js` 分块。
+请将 `node_modules/@ohtaman/washi/dist/`（包含 `.js` 分块与 `solvers/` 子目录）原样复制到您的静态服务器。在同源部署下显式传入 `{ useWorker: true }` 时（或跨源场景使用经典 `<script>` 版 `washi.min.js` 时），ESM 模块与 `washi.min.js` 均会将 `solvers/highs-worker.js` 与 `solvers/pumpkin-worker.js` 作为 Web Worker 启动，并通过相对路径引用 `dist/` 与 `dist/solvers/` 下的共享分块（浏览器规范禁止跨源启动 `dist/washi.js` 的模块 Worker，因此在跨源 CDN ESM 下请使用默认的 `useWorker: false`，或改用 `washi.min.js`）。
 
-| 产物 | `dist/browser/` 下的必需文件 |
+| 产物 | `dist/` 下的必需文件 |
 | --- | --- |
-| **核心** | `washi.js` / `washi.min.js` |
-| **内置 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js` 及 `solvers/highs-*.js` 分块 |
-| **内置 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js` 及 `solvers/pumpkin-*.js` 分块 |
+| **核心** | `washi.js`、`core-*.js` / `washi.min.js` |
+| **内置 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js`、`solvers/highs-*.js`、`core-*.js` |
+| **内置 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js`、`solvers/pumpkin-*.js`、`core-*.js` |
 | **可选 GLPK** *（外部对等依赖）* | `solvers/glpk.js`（需通过打包工具或 `<script type="importmap">` 解析 `glpk.js`） |
 | **可选 Z3** *（外部对等依赖）* | `solvers/z3.js`（需安装 `z3-solver` 并通过 `registerZ3Solver()` 配置 `z3-built.js` 与 `z3-built.wasm`） |
 
@@ -280,14 +280,14 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 
 在 **Claude.ai Artifacts**（编辑界面与公开分享链接）、**ChatGPT 内联可视化** 与 **Codex 内联可视化** 等托管 AI 沙箱中，环境允许加载 CDN 脚本（`script-src`），但会通过 `connect-src 'none'` 拦截 `.wasm` 的 `fetch()`。在此类环境下，默认的 HiGHS 与 Pumpkin 加载器会因尝试 `fetch()` `.wasm` 文件而启动失败。
 
-此时只需在首次调用 `solve()`、`check()` 或 `warmup*()` **之前**加载自注册内联 WASM 包（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` 与 `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`），无需手写 base64 解码或 binary setter。由于内联包不包含 `import` / `export` 语句，同一文件可同时用于 ESM 与传统 `<script>` 标签，且默认加载器不会引用它们，因此常规打包工具与 Node.js 用户不会承担额外体积：
+此时只需在首次调用 `solve()`、`check()` 或 `warmup*()` **之前**加载自注册内联 WASM 包（`solvers/highs-inline.js` / `@ohtaman/washi/solvers/highs-inline` 与 `solvers/pumpkin-inline.js` / `@ohtaman/washi/solvers/pumpkin-inline`），无需手写 base64 解码或 binary setter。由于内联包不包含 `import` / `export` 语句，同一文件可同时用于 ESM 与传统 `<script>` 标签，且默认加载器不会引用它们，因此常规打包工具与 Node.js 用户不会承担额外体积：
 
 ```html
 <!-- 方式 A（推荐）：ESM (<script type="module">) -->
 <script type="module">
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -299,9 +299,9 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 </script>
 
 <!-- 方式 B：传统 <script> 标签（动态注入沙箱下请优先使用方式 A） -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js"></script>
 <script>
   (async () => {
     const { Model, expr, maximize } = Washi;

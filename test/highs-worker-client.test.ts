@@ -337,4 +337,36 @@ describe("HiGHS worker failures", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("wraps cross-origin SecurityError during Worker creation with actionable guidance while preserving generic errors", async () => {
+    class CrossOriginWorker {
+      constructor() {
+        throw new DOMException(
+          "Failed to construct 'Worker': Script at 'https://cdn.example/solvers/highs-worker.js' cannot be accessed from origin 'https://app.example'.",
+          "SecurityError"
+        );
+      }
+    }
+    vi.resetModules();
+    vi.stubGlobal("window", { origin: "https://app.example", location: { origin: "https://app.example", protocol: "https:" } });
+    vi.stubGlobal("Worker", CrossOriginWorker);
+
+    const { solveLp } = await import("../src/modeler/solvers/highs/worker-client.js");
+    await expect(solveLp("Maximize\n obj: x\nEnd", { useWorker: true })).rejects.toThrow(
+      /cross-origin[\s\S]*useWorker: false[\s\S]*washi\.min\.js/i
+    );
+
+    class GenericWorker {
+      constructor() {
+        throw new Error("boom-worker-init");
+      }
+    }
+    vi.resetModules();
+    vi.stubGlobal("window", { origin: "https://app.example", location: { origin: "https://app.example", protocol: "https:" } });
+    vi.stubGlobal("Worker", GenericWorker);
+    const { solveLp: solveLpGeneric } = await import("../src/modeler/solvers/highs/worker-client.js");
+    await expect(solveLpGeneric("Maximize\n obj: x\nEnd", { useWorker: true })).rejects.toThrow(
+      "boom-worker-init"
+    );
+  });
 });

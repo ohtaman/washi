@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { cp, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 async function withDeadline(promise) {
@@ -17,9 +17,12 @@ async function withDeadline(promise) {
 export async function checkBrowserRegressions({ browser, serve, fixture, browserRoot, peerAssets }) {
   const assets = await serve(browserRoot, true);
   const pagesRoot = path.join(fixture, "pages");
+  const sameOriginRoot = path.join(pagesRoot, "regression-dist");
+  await cp(browserRoot, sameOriginRoot, { recursive: true });
   const site = await serve(pagesRoot, true);
 
   for (const format of ["esm", "iife"]) {
+    const esmBase = `${site}/factory/regression-dist`;
     const solvers = format === "esm" ? ["highs", "glpk", "z3", "pumpkin"] : ["highs", "pumpkin"];
     for (const solver of solvers) {
       const importMap =
@@ -33,14 +36,14 @@ export async function checkBrowserRegressions({ browser, serve, fixture, browser
           : "";
       const pluginImport =
         solver === "glpk"
-          ? `import '${assets}/factory/solvers/glpk.js';`
+          ? `import '${esmBase}/solvers/glpk.js';`
           : solver === "z3"
-            ? `import { registerZ3Solver } from '${assets}/factory/solvers/z3.js';\nregisterZ3Solver({ z3JsUrl: '${peerAssets}/factory/z3-built.js', z3WasmUrl: '${peerAssets}/factory/z3-built.wasm' });`
+            ? `import { registerZ3Solver } from '${esmBase}/solvers/z3.js';\nregisterZ3Solver({ z3JsUrl: '${peerAssets}/factory/z3-built.js', z3WasmUrl: '${peerAssets}/factory/z3-built.wasm' });`
             : "";
       const setup = format === "esm"
         ? `${importMap}
            <script type="module">
-            import * as api from '${assets}/factory/washi.js';
+            import * as api from '${esmBase}/washi.js';
             ${pluginImport}
             window.api = api;
           </script>`
@@ -172,7 +175,7 @@ export async function checkBrowserRegressions({ browser, serve, fixture, browser
           }
         }, solver));
         if (solver === "highs") await checkWorkerCancellation(page);
-        if (solver === "z3") await checkZ3FailureRecovery(page, assets, peerAssets);
+        if (solver === "z3") await checkZ3FailureRecovery(page, esmBase, peerAssets);
         assert.deepEqual(errors, [], `${solver}/${format}: uncaught browser errors`);
         assert.deepEqual(externalRequests, [], `${solver}/${format}: external network dependency`);
         console.log(`PASS Chromium regression: ${solver}/${format} (declarative API, Big-M, validation, metrics, cancellation/recovery${solver === "z3" || solver === "pumpkin" ? ", SAT/UNSAT/conflicts" : ""})`);
@@ -185,7 +188,7 @@ export async function checkBrowserRegressions({ browser, serve, fixture, browser
 
 async function checkZ3FailureRecovery(page, assets, peerAssets) {
   await withDeadline(page.evaluate(async ({ assetsUrl, peerUrl }) => {
-    const z3 = window.WashiZ3 || await import(`${assetsUrl}/factory/solvers/z3.js`);
+    const z3 = window.WashiZ3 || await import(`${assetsUrl}/solvers/z3.js`);
     const z3AssetOpts = {
       z3JsUrl: `${peerUrl}/factory/z3-built.js`,
       z3WasmUrl: `${peerUrl}/factory/z3-built.wasm`,

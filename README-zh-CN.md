@@ -198,7 +198,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ## 🌐 浏览器与 Web Worker 使用指南
 
 - **打包工具 (Vite / webpack 5)**：直接 `import { Model } from "@ohtaman/washi"` 即可。在浏览器与 Node.js 环境中，**HiGHS** 与 **Pumpkin** 默认均在调用线程（`useWorker: false`）执行，因此 `file://`、严格 CSP 与沙箱 iframe 均无需额外配置即可运行；如需在浏览器后台线程执行耗时求解，请显式传入 `{ useWorker: true }`。
-- **原生 ESM / Script 标签 / CDN**：部署 `dist/browser/` 目录（含 `solvers/highs.wasm`、`solvers/pumpkin.wasm` 与 Worker 资源）或从 CDN 加载。`washi.js` 与 `washi.min.js` 均已开箱内置 HiGHS 与 Pumpkin。
+- **原生 ESM / Script 标签 / CDN**：部署 `dist/` 目录（含 `washi.js`、`core-*.js`、`washi.min.js` 与 `solvers/`）或从 CDN 加载。`washi.js` 与 `washi.min.js` 均已开箱内置 HiGHS 与 Pumpkin。
 
 ```html
 <!-- 浏览器原生 ESM（同时包含 HiGHS 与 Pumpkin） -->
@@ -212,7 +212,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 </script>
 
 <!-- Script 标签 / CodePen (挂载全局变量 Washi，同时包含 HiGHS 与 Pumpkin) -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 ```
 
 > [!TIP]

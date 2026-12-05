@@ -198,7 +198,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ## 🌐 Browser & Web Worker Usage
 
 - **Bundlers (Vite / webpack 5)**: `import { Model } from "@ohtaman/washi"` works out of the box. In both browsers and Node.js, **HiGHS** and **Pumpkin** run on the calling thread by default (`useWorker: false`) so `file://`, CSP-restricted environments, and sandboxed iframes work without configuration; pass `{ useWorker: true }` in browsers to offload long solves to a Web Worker.
-- **Standalone ESM / Script Tag / CDN**: Serve `dist/browser/` (including `solvers/highs.wasm`, `solvers/pumpkin.wasm`, and worker chunks) or load from a CDN. `washi.js` and `washi.min.js` both include HiGHS and Pumpkin out of the box.
+- **Standalone ESM / Script Tag / CDN**: Serve `dist/` (`washi.js`, `core-*.js`, `washi.min.js`, and `solvers/`) or load from a CDN. `washi.js` and `washi.min.js` both include HiGHS and Pumpkin out of the box.
 
 ```html
 <!-- Browser ESM (includes both HiGHS and Pumpkin) -->
@@ -212,7 +212,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 </script>
 
 <!-- Classic Script / CodePen (exposes global Washi with both HiGHS and Pumpkin) -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 ```
 
 > [!TIP]

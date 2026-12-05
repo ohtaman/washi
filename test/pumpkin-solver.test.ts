@@ -1116,4 +1116,31 @@ describe("Pumpkin useWorker default and explicit Worker contract", () => {
       expect(pumpkinMod.isPumpkinWarmed({ useWorker: true })).toBe(false);
     }
   });
+
+  it("wraps cross-origin SecurityError during Pumpkin Worker creation with actionable guidance while preserving generic errors", async () => {
+    const { createPumpkinWorkerClient } = await import(
+      "../src/modeler/solvers/pumpkin/worker-client.js"
+    );
+
+    const secClient = createPumpkinWorkerClient({
+      workerFactory: () => {
+        throw new DOMException(
+          "Failed to construct 'Worker': Script at 'https://cdn.example/solvers/pumpkin-worker.js' cannot be accessed from origin 'https://app.example'.",
+          "SecurityError"
+        );
+      },
+    });
+    await expect(secClient.check({ requestJson: "{}" })).rejects.toThrow(
+      /cross-origin[\s\S]*useWorker: false[\s\S]*washi\.min\.js/i
+    );
+
+    const genericClient = createPumpkinWorkerClient({
+      workerFactory: () => {
+        throw new Error("pumpkin-generic-worker-error");
+      },
+    });
+    await expect(genericClient.check({ requestJson: "{}" })).rejects.toThrow(
+      "pumpkin-generic-worker-error"
+    );
+  });
 });

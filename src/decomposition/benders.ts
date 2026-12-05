@@ -6,7 +6,7 @@ import type {
 } from "./types.js";
 import type { Model } from "../modeler/model.js";
 import { Var } from "../modeler/variable.js";
-import type { Solver, SolverOptions } from "../modeler/solvers/index.js";
+import type { Solver, SolverOptions } from "../modeler/solvers/types.js";
 import { LinExpr } from "../modeler/expression.js";
 import { Constraint } from "../modeler/constraint.js";
 import { minimize } from "../modeler/objective.js";

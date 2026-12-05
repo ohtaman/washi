@@ -445,12 +445,14 @@ describe("Reproducible Modeler & Solver Benchmarks (#57)", () => {
   });
 
   it("rebuilds distribution artifacts before benchmarking when rebuild is enabled", async () => {
-    const distWashiPath = path.resolve(process.cwd(), "dist/lib/washi.js");
-    const beforeMtime = statSync(distWashiPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    const distWashiNodePath = path.resolve(process.cwd(), "dist/washi.node.js");
+    const distWashiBrowserPath = path.resolve(process.cwd(), "dist/washi.js");
+    const beforeMtime = statSync(distWashiNodePath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
     await new Promise((r) => setTimeout(r, 20));
     await rebuildBenchmarkArtifacts({ includeBrowser: false });
-    const afterMtime = statSync(distWashiPath).mtimeMs;
+    const afterMtime = statSync(distWashiNodePath).mtimeMs;
     expect(afterMtime).toBeGreaterThan(beforeMtime);
+    expect(statSync(distWashiBrowserPath).isFile()).toBe(true);
   });
 
   it("reads HiGHS version strictly from highs.config.json and rejects missing/malformed package metadata", () => {

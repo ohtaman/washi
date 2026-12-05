@@ -32,3 +32,33 @@ export function assertBrowserWebWorkerAvailable(): void {
     );
   }
 }
+
+/**
+ * Wraps cross-origin SecurityError failures from `new Worker(...)` with actionable guidance
+ * while preserving unrelated Worker initialization errors.
+ */
+export function wrapWorkerConstructionError(solverName: string, err: unknown): Error {
+  const errObj = err as { name?: unknown; message?: unknown } | null;
+  const name = typeof errObj?.name === "string" ? errObj.name : "";
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof errObj?.message === "string"
+        ? errObj.message
+        : String(err);
+  const isCrossOriginSecurityError =
+    name === "SecurityError" ||
+    /cannot be accessed from origin|cross-origin|SecurityError/i.test(message);
+
+  if (isCrossOriginSecurityError) {
+    return new Error(
+      `[WaSHI] Failed to construct ${solverName} Web Worker due to cross-origin Worker restrictions. ` +
+        `Omit { useWorker: true } (default useWorker: false works cleanly from cross-origin CDNs), ` +
+        `load the classic IIFE bundle (dist/washi.min.js) which supports cross-origin Workers, ` +
+        `or host WaSHI assets same-origin / bundle with Vite or webpack. Original error: ${message}`,
+      { cause: err }
+    );
+  }
+
+  return err instanceof Error ? err : new Error(message, { cause: err });
+}

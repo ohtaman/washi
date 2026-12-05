@@ -17,14 +17,14 @@ import { Constraint } from "./constraint.js";
 import { BoolVar, BoolExpr } from "./boolean-expr.js";
 import { parseExpr, parseConstraint, type ParsedExpr } from "./parser.js";
 import { generateLpString } from "./lp-writer.js";
-import {
-  getSolver,
-  type CheckModelData,
-  type SolveModelData,
-  type Solver,
-  type SolverOptions,
-  type SolverResult,
-} from "./solvers/index.js";
+import { getSolver } from "./solvers/registry.js";
+import type {
+  CheckModelData,
+  SolveModelData,
+  Solver,
+  SolverOptions,
+  SolverResult,
+} from "./solvers/types.js";
 import {
   verifyModel,
   type VerifyOptions,

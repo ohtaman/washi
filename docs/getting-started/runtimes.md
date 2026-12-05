@@ -7,8 +7,8 @@ WaSHI runs across JavaScript and TypeScript runtimes and deployment targets with
 | **Node.js, Bun, Deno** | `@ohtaman/washi` (`npm:@ohtaman/washi` in Deno) | Loads bundled `.wasm` from disk; no HTTP headers required. |
 | **Vite, Next.js, Webpack, Rollup** | `@ohtaman/washi` | Runs HiGHS and Pumpkin on the calling thread by default (`useWorker: false`); pass `{ useWorker: true }` to offload solves to a Web Worker. |
 | **Tauri, Capacitor, PWA** | `@ohtaman/washi` (standard Vite build) | Runs offline; allow `'wasm-unsafe-eval'` in `script-src` (and `worker-src 'self' blob:` if opting into `{ useWorker: true }`) in your Content Security Policy (`CSP`). |
-| **Browser ESM (`<script type="module">`)** | `dist/browser/washi.js` | Keep all `dist/browser/` files together when self-hosting. |
-| **Standalone HTML / CDN (`<script>`)** | `dist/browser/washi.min.js` | Exposes `window.Washi`; CDN builds also run directly on `file://`. |
+| **Browser ESM (`<script type="module">`)** | `dist/washi.js` | Keep `dist/` files together when self-hosting; use default `useWorker: false` on cross-origin CDNs. |
+| **Standalone HTML / CDN (`<script>`)** | `dist/washi.min.js` | Exposes `window.Washi`; supports cross-origin `{ useWorker: true }` and runs directly on `file://`. |
 
 ---
 
@@ -69,7 +69,7 @@ if (m.hasPrimalSolution) {
 
 ### Modern Bundlers & Static Deployment
 
-The package root export (`@ohtaman/washi`) resolves `import` and `default` to `./dist/lib/washi.js` (and `types` to `./dist/types/index.d.ts`). That unified ESM bundle detects Node.js versus browser runtimes automatically at execution time:
+The package root export (`@ohtaman/washi`) resolves `node` to `./dist/washi.node.js`, `default` (browsers and bundlers) to `./dist/washi.js`, and `types` to `./dist/types/index.d.ts`, sharing one deduped core chunk (`dist/core-*.js`) and one set of `.wasm` binaries:
 
 ```typescript
 import { Model, maximize } from "@ohtaman/washi";
@@ -177,11 +177,11 @@ Without a bundler, import the pre-built browser ESM module from your own static 
 
 ```html
 <script type="module">
-  // From an npm CDN (or "./dist/browser/washi.js" when self-hosted; includes HiGHS and Pumpkin):
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  // From an npm CDN (or "./dist/washi.js" when self-hosted; includes HiGHS and Pumpkin):
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
   // Optional solver plugins:
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.js";
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/glpk.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/z3.js";
 
   const m = new Model("BrowserESM");
   const x = m.integer("x", { lb: 0, ub: 100 });
@@ -215,8 +215,8 @@ For single-file HTML pages, CodePen, or JSFiddle, load `washi.min.js` via a clas
     <h1>WaSHI Browser Optimization</h1>
     <pre id="output">Solving...</pre>
 
-    <!-- Core WaSHI + bundled HiGHS & Pumpkin (MIT) via CDN (or "./dist/browser/washi.min.js" when self-hosted) -->
-    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+    <!-- Core WaSHI + bundled HiGHS & Pumpkin (MIT) via CDN (or "./dist/washi.min.js" when self-hosted) -->
+    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 
     <script>
       (async () => {
@@ -257,15 +257,15 @@ For single-file HTML pages, CodePen, or JSFiddle, load `washi.min.js` via a clas
 
 WaSHI never phones home or falls back to public CDNs. To self-host in an air-gapped intranet or under a strict `CSP`, configure three areas:
 
-### 1. Deploy `dist/browser/` Intact
+### 1. Deploy `dist/` Intact
 
-Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a complete directory. When you opt into `{ useWorker: true }`, both ESM bundles and the classic IIFE bundle (`washi.min.js`) spawn `solvers/highs-worker.js` and `solvers/pumpkin-worker.js` as Web Workers. Both the ESM entry points and these worker scripts import hashed `*.js` chunks under `dist/browser/` via relative paths.
+Copy `node_modules/@ohtaman/washi/dist/` to your static origin (keeping `.js` chunks and `solvers/` together). When you opt into `{ useWorker: true }` on same-origin hosting (or cross-origin via classic `washi.min.js`), both ESM bundles and `washi.min.js` spawn `solvers/highs-worker.js` and `solvers/pumpkin-worker.js` as Web Workers, referencing shared chunks under `dist/` and `dist/solvers/` via relative paths. Note that browsers forbid cross-origin module Workers on `dist/washi.js`; keep the default `useWorker: false` for cross-origin CDN ESM or use `dist/washi.min.js` when `{ useWorker: true }` is needed.
 
-| Bundle | Required Files under `dist/browser/` |
+| Bundle | Required Files under `dist/` |
 | --- | --- |
-| **Core** | `washi.js` / `washi.min.js` |
-| **Bundled HiGHS** | `solvers/highs.js`, `solvers/highs.wasm`, `solvers/highs-worker.js`, and `solvers/highs-*.js` chunks |
-| **Bundled Pumpkin** | `solvers/pumpkin.js`, `solvers/pumpkin.wasm`, `solvers/pumpkin-worker.js`, and `solvers/pumpkin-*.js` chunks |
+| **Core** | `washi.js`, `core-*.js` / `washi.min.js` |
+| **Bundled HiGHS** | `solvers/highs.js`, `solvers/highs.wasm`, `solvers/highs-worker.js`, `solvers/highs-*.js`, `core-*.js` |
+| **Bundled Pumpkin** | `solvers/pumpkin.js`, `solvers/pumpkin.wasm`, `solvers/pumpkin-worker.js`, `solvers/pumpkin-*.js`, `core-*.js` |
 | **Optional GLPK** *(unbundled peer)* | `solvers/glpk.js` (requires `glpk.js` resolved via bundler or `<script type="importmap">`) |
 | **Optional Z3** *(unbundled peer)* | `solvers/z3.js` (requires `z3-solver` plus `z3-built.js` & `z3-built.wasm` configured via `registerZ3Solver()`) |
 
@@ -280,14 +280,14 @@ Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a comp
 
 Hosted AI sandboxes—such as **Claude.ai Artifacts** (both edit views and published share links), **ChatGPT inline visualizations**, and **Codex inline visualizations**—allow scripts from CDNs (`script-src`) while blocking `.wasm` `fetch()` (`connect-src 'none'`). In these environments, default HiGHS and Pumpkin initialization fails because standard bundles fetch `.wasm` files.
 
-Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setter calls are required. Each inline pack contains no `import` or `export` statements, so the exact same file works in both ESM and classic `<script>` mode, and default loaders never reference it:
+Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtaman/washi/solvers/highs-inline` and `solvers/pumpkin-inline.js` / `@ohtaman/washi/solvers/pumpkin-inline`) **before** your first `solve()`, `check()`, or `warmup*()` call—no manual base64 decoding or binary setter calls are required. Each inline pack contains no `import` or `export` statements, so the exact same file works in both ESM and classic `<script>` mode, and default loaders never reference it:
 
 ```html
 <!-- Option A (Recommended): ESM (<script type="module">) -->
 <script type="module">
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -299,9 +299,9 @@ Load the self-registering inline WASM packs (`solvers/highs-inline.js` / `@ohtam
 </script>
 
 <!-- Option B: Classic <script> (prefer Option A in dynamically injected sandboxes) -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js"></script>
 <script>
   (async () => {
     const { Model, expr, maximize } = Washi;

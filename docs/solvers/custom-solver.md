@@ -487,20 +487,15 @@ To publish your solver as an independent npm package (such as `@my-org/washi-sol
   "name": "@my-org/washi-solver-cplex",
   "version": "1.0.0",
   "type": "module",
-  "main": "./dist/lib/index.js",
+  "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "import": "./dist/lib/index.js",
-      "default": "./dist/lib/index.js"
+      "node": "./dist/index.node.js",
+      "default": "./dist/index.js"
     },
-    "./browser": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./dist/browser/index.js",
-      "default": "./dist/browser/index.js"
-    },
-    "./browser/index.min.js": "./dist/browser/index.min.js"
+    "./index.min.js": "./dist/index.min.js"
   },
   "peerDependencies": {
     "@ohtaman/washi": ">=0.8.0"

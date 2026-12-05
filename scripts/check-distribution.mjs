@@ -442,33 +442,34 @@ async function testZ3WorkerErrorAndRecovery(browserRoot, peerRoot) {
 }
 
 async function testInlineWasmAndFetchFreeVm(packageRoot) {
-  const browserRoot = path.join(packageRoot, "dist/browser");
-  const libRoot = path.join(packageRoot, "dist/lib");
+  const distRoot = path.join(packageRoot, "dist");
+  const solversRoot = path.join(distRoot, "solvers");
 
   // 1. Verify inline pack entry points and type declaration exist in tarball (and obsolete #518 files are absent)
-  const highsInlinePath = path.join(browserRoot, "solvers/highs-inline.js");
-  const pumpkinInlinePath = path.join(browserRoot, "solvers/pumpkin-inline.js");
+  const highsInlinePath = path.join(solversRoot, "highs-inline.js");
+  const pumpkinInlinePath = path.join(solversRoot, "pumpkin-inline.js");
   const inlineDtsPath = path.join(packageRoot, "dist/types/modeler/solvers/inline-pack.d.ts");
-  assert(existsSync(highsInlinePath), "npm tarball missing dist/browser/solvers/highs-inline.js");
-  assert(existsSync(pumpkinInlinePath), "npm tarball missing dist/browser/solvers/pumpkin-inline.js");
+  assert(existsSync(highsInlinePath), "npm tarball missing dist/solvers/highs-inline.js");
+  assert(existsSync(pumpkinInlinePath), "npm tarball missing dist/solvers/pumpkin-inline.js");
   assert(existsSync(inlineDtsPath), "npm tarball missing dist/types/modeler/solvers/inline-pack.d.ts");
-  assert(!existsSync(path.join(browserRoot, "solvers/highs-wasm-inline.js")), "obsolete highs-wasm-inline.js still shipped");
-  assert(!existsSync(path.join(browserRoot, "solvers/pumpkin-wasm-inline.js")), "obsolete pumpkin-wasm-inline.js still shipped");
+  assert(!existsSync(path.join(solversRoot, "highs-wasm-inline.js")), "obsolete highs-wasm-inline.js still shipped");
+  assert(!existsSync(path.join(solversRoot, "pumpkin-wasm-inline.js")), "obsolete pumpkin-wasm-inline.js still shipped");
   assert(!existsSync(path.join(packageRoot, "dist/types/modeler/solvers/wasm-inline.d.ts")), "obsolete wasm-inline.d.ts still shipped");
 
-  // 2. Verify default loaders and library builds do NOT reference inline packs, and removed binary setters are absent
+  // 2. Verify default browser & Node loaders do NOT reference inline packs, browser bundles have zero Node refs, and removed binary setters are absent
   const filesToInspect = [
-    path.join(browserRoot, "washi.js"),
-    path.join(browserRoot, "washi.min.js"),
-    path.join(browserRoot, "solvers/highs.js"),
-    path.join(browserRoot, "solvers/highs-worker.js"),
-    path.join(browserRoot, "solvers/pumpkin.js"),
-    path.join(browserRoot, "solvers/pumpkin-worker.js"),
+    path.join(distRoot, "washi.js"),
+    path.join(distRoot, "washi.node.js"),
+    path.join(distRoot, "washi.min.js"),
   ];
-  for (const entry of await readdir(libRoot, { recursive: true })) {
-    const rel = String(entry);
-    if (rel.endsWith(".js")) {
-      filesToInspect.push(path.join(libRoot, rel));
+  for (const entry of await readdir(distRoot, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".js") && !filesToInspect.includes(path.join(distRoot, entry.name))) {
+      filesToInspect.push(path.join(distRoot, entry.name));
+    }
+  }
+  for (const entry of await readdir(solversRoot, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith("-inline.js")) {
+      filesToInspect.push(path.join(solversRoot, entry.name));
     }
   }
   for (const filePath of filesToInspect) {
@@ -480,12 +481,26 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
         !code.includes("pumpkin-wasm-inline"),
       `Default bundle ${filePath} must not reference *-inline packs`
     );
+    const rel = path.relative(distRoot, filePath).replaceAll("\\", "/");
+    const isNodeOnly =
+      rel === "washi.node.js" ||
+      rel.includes(".node.js") ||
+      rel.startsWith("solvers/node-") ||
+      rel === "solvers/highs-runtime.js" ||
+      rel === "solvers/highs-node-runtime.js" ||
+      rel === "solvers/pumpkin-node-runtime.js";
+    if (!isNodeOnly) {
+      assert(
+        !/["'`](?:node:(?:fs|fs\/promises|path|url)|glpk\.js\/node)["'`]/.test(code),
+        `Browser-reachable bundle ${rel} must not contain node:* or glpk.js/node references`
+      );
+    }
   }
 
   for (const modUrl of [
-    `file://${libRoot}/washi.js`,
-    `file://${libRoot}/solvers/highs.js`,
-    `file://${libRoot}/solvers/pumpkin.js`,
+    `file://${distRoot}/washi.node.js`,
+    `file://${solversRoot}/highs.node.js`,
+    `file://${solversRoot}/pumpkin.node.js`,
   ]) {
     const mod = await import(modUrl);
     for (const removedApi of [
@@ -500,7 +515,7 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
       assert.equal(mod[removedApi], undefined, `${modUrl} must not export ${removedApi}`);
     }
   }
-  console.log("PASS npm tarball: inline wasm packs exist, are isolated from default loaders, and expose zero binary setters");
+  console.log("PASS npm tarball: unified dist inline packs isolated, zero node:* leaks in browser bundles, zero binary setters");
 
   // 3. Execute browser ESM and Classic <script> IIFE bundles in VM with fetch() unconditionally blocked (connect-src 'none')
   const origin = "http://distribution.test";
@@ -509,7 +524,7 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
     const parsed = new URL(url, baseUrl);
     assert.equal(parsed.origin, origin, `unexpected external request: ${url}`);
     assert(parsed.pathname.startsWith(base));
-    return path.join(browserRoot, parsed.pathname.slice(base.length));
+    return path.join(distRoot, parsed.pathname.slice(base.length));
   };
   let fetchCalls = 0;
   const makeContext = async (url, isWorker = false, deliver) => {
@@ -608,7 +623,7 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
 
   const highsInlineCode = await readFile(highsInlinePath, "utf8");
   const pumpkinInlineCode = await readFile(pumpkinInlinePath, "utf8");
-  const washiMinCode = await readFile(path.join(browserRoot, "washi.min.js"), "utf8");
+  const washiMinCode = await readFile(path.join(distRoot, "washi.min.js"), "utf8");
 
   // 3a. ESM core-then-pack and pack-then-core
   for (const order of ["core-first", "pack-first"]) {
@@ -754,7 +769,7 @@ try {
       assert(shippedTarget.trim().length > 0, `npm tarball ${artifactName} has broken relative link: ${target}`);
     }
   }
-  const { Model, maximize } = await import(new URL(`file://${packageRoot}/dist/lib/washi.js`));
+  const { Model, maximize } = await import(new URL(`file://${packageRoot}/dist/washi.node.js`));
   const model = new Model("PackedNode");
   const x = model.continuous("x", { lb: 0, ub: 10 });
   model.objective(maximize(x.mul(3)));
@@ -807,62 +822,86 @@ try {
   assert(pumpkinCheckRes.unsatCore?.includes("require_pa"));
   assert(!pumpkinCheckRes.unsatCore?.includes("unrelated"));
   // Verify subpath solver APIs work symmetrically with root exports in Node.js
-  const highsSubpath = await import(new URL(`file://${packageRoot}/dist/lib/solvers/highs.js`));
-  const pumpkinSubpath = await import(new URL(`file://${packageRoot}/dist/lib/solvers/pumpkin.js`));
+  const highsSubpath = await import(new URL(`file://${packageRoot}/dist/solvers/highs.node.js`));
+  const pumpkinSubpath = await import(new URL(`file://${packageRoot}/dist/solvers/pumpkin.node.js`));
   assert.equal(typeof highsSubpath.HighsSolver, "function");
   assert.equal(typeof highsSubpath.setHighsWasmUrl, "function");
   assert.equal(typeof pumpkinSubpath.PumpkinSolver, "function");
   assert.equal(typeof pumpkinSubpath.setPumpkinWasmUrl, "function");
   console.log("PASS npm tarball: Pumpkin solves and extracts unsatCore out of the box in Node.js without extra imports or peer dependencies");
 
-  // Verify optional GLPK & Z3 binaries are unbundled in dist/lib & dist/browser and zero removed entries exist
-  for (const removedRel of [
-    "dist/lib/solvers/z3-assets.js",
-    "dist/lib/solvers/z3-built.js",
-    "dist/lib/solvers/z3-built.wasm",
-    "dist/browser/solvers/z3-built.js",
-    "dist/browser/solvers/z3-built.wasm",
-    "dist/browser/solvers/glpk.min.js",
-    "dist/browser/solvers/z3.min.js",
+  // Verify unified dist/ layout: single copy of HiGHS/Pumpkin WASM & inline packs, zero dist/lib/ or dist/browser/ or unbundled GLPK/Z3 binaries
+  assert.deepEqual(
+    packedPaths.filter((p) => /^(?:dist\/(?:lib|browser|demo|site)\/|.*(?:z3-assets\.js|z3-built\.|glpk\.min\.js|z3\.min\.js))/.test(p)),
+    [],
+    `Unexpected split/site/unbundled paths in tarball: ${JSON.stringify(packedPaths)}`
+  );
+  for (const singleRel of [
+    "dist/solvers/highs.wasm",
+    "dist/solvers/pumpkin.wasm",
+    "dist/solvers/highs-inline.js",
+    "dist/solvers/pumpkin-inline.js",
+    "dist/washi.js",
+    "dist/washi.node.js",
+    "dist/washi.min.js",
   ]) {
-    assert(!existsSync(path.join(packageRoot, removedRel)), `Unbundled artifact ${removedRel} must not exist in npm tarball`);
-    assert(!packedPaths.includes(removedRel), `Unbundled artifact ${removedRel} must not be packed in npm tarball`);
+    assert.equal(
+      packedPaths.filter((p) => p === singleRel).length,
+      1,
+      `Expected exactly one tarball entry for ${singleRel}`
+    );
   }
-  const packedBrowserGlpk = await readFile(path.join(packageRoot, "dist/browser/solvers/glpk.js"), "utf8");
-  assert(packedBrowserGlpk.length < 50_000, `Expected thin unbundled dist/browser/solvers/glpk.js wrapper, got ${packedBrowserGlpk.length} bytes`);
-  assert(packedBrowserGlpk.includes("glpk.js") && !packedBrowserGlpk.includes("glpk.js/node"), "dist/browser/solvers/glpk.js must keep glpk.js external and exclude glpk.js/node");
-  const packedBrowserZ3 = await readFile(path.join(packageRoot, "dist/browser/solvers/z3.js"), "utf8");
-  assert(packedBrowserZ3.length < 80_000, `Expected thin unbundled dist/browser/solvers/z3.js wrapper, got ${packedBrowserZ3.length} bytes`);
-  assert(packedBrowserZ3.includes("z3-solver") && !packedBrowserZ3.includes("setZ3Assets"), "dist/browser/solvers/z3.js must keep z3-solver external and drop setZ3Assets");
-  const z3Subpath = await import(new URL(`file://${packageRoot}/dist/lib/solvers/z3.js`));
+  const packedBrowserGlpk = await readFile(path.join(packageRoot, "dist/solvers/glpk.js"), "utf8");
+  assert(packedBrowserGlpk.length < 50_000, `Expected thin unbundled dist/solvers/glpk.js wrapper, got ${packedBrowserGlpk.length} bytes`);
+  assert(packedBrowserGlpk.includes("glpk.js") && !packedBrowserGlpk.includes("glpk.js/node"), "dist/solvers/glpk.js must keep glpk.js external and exclude glpk.js/node");
+  const packedBrowserZ3 = await readFile(path.join(packageRoot, "dist/solvers/z3.js"), "utf8");
+  assert(packedBrowserZ3.length < 80_000, `Expected thin unbundled dist/solvers/z3.js wrapper, got ${packedBrowserZ3.length} bytes`);
+  assert(packedBrowserZ3.includes("z3-solver") && !packedBrowserZ3.includes("setZ3Assets"), "dist/solvers/z3.js must keep z3-solver external and drop setZ3Assets");
+  const z3Subpath = await import(new URL(`file://${packageRoot}/dist/solvers/z3.js`));
   assert.equal(typeof z3Subpath.registerZ3Solver, "function");
   assert.equal(z3Subpath.setZ3Assets, undefined);
-  console.log("PASS npm tarball: GLPK and Z3 binaries unbundled, removed assets absent, and registerZ3Solver exported");
+  console.log("PASS npm tarball: unified dist/ layout verified (single WASM copy, zero dist/lib or dist/browser, unbundled GLPK/Z3)");
 
-  // Install optional peers in fixture to test remaining solver plugins in Node.js
+  // Install optional peers in fixture to test remaining solver plugins and Node.js "exports" ("node" condition)
   npm(["install", "--ignore-scripts", "glpk.js", "z3-solver"], fixture);
   const peerRoot = await preparePeerBrowserAssets(fixture);
 
-  // Test GLPK plugin in Node.js
-  await import(new URL(`file://${packageRoot}/dist/lib/solvers/glpk.js`));
-  const glpkModel = new Model("GlpkNode", { solver: "glpk" });
-  const gx = glpkModel.continuous("gx", { lb: 0, ub: 10 });
-  glpkModel.objective(maximize(gx.mul(5)));
-  assert.equal(await glpkModel.solve(), "Optimal");
-  assert.equal(glpkModel.objectiveValue, 50);
-  assert.equal(gx.value, 10);
-  console.log("PASS npm tarball: GLPK plugin solves MIP in Node.js");
-
-  // Test Z3 plugin in Node.js
-  const { killZ3Threads } = await import(new URL(`file://${packageRoot}/dist/lib/solvers/z3.js`));
-  const z3Model = new Model("Z3Node", { solver: "z3" });
-  const za = z3Model.bool("za");
-  z3Model.constraint(za);
-  const z3Res = await z3Model.check();
-  assert.equal(z3Res.status, "Sat");
-  assert.equal(z3Res.values.za, true);
-  await killZ3Threads();
-  console.log("PASS npm tarball: Z3 plugin solves SMT check in Node.js");
+  await writeFile(
+    path.join(fixture, "node-exports-check.mjs"),
+    [
+      `import assert from "node:assert/strict";`,
+      `import { Model, maximize } from "@ohtaman/washi";`,
+      `import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";`,
+      `import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";`,
+      `import "@ohtaman/washi/solvers/glpk";`,
+      `import { killZ3Threads } from "@ohtaman/washi/solvers/z3";`,
+      `assert(import.meta.resolve("@ohtaman/washi").endsWith("/dist/washi.node.js"));`,
+      `assert(import.meta.resolve("@ohtaman/washi/solvers/highs").endsWith("/dist/solvers/highs.node.js"));`,
+      `assert(import.meta.resolve("@ohtaman/washi/solvers/pumpkin").endsWith("/dist/solvers/pumpkin.node.js"));`,
+      `assert(import.meta.resolve("@ohtaman/washi/solvers/glpk").endsWith("/dist/solvers/glpk.node.js"));`,
+      `assert(import.meta.resolve("@ohtaman/washi/solvers/z3").endsWith("/dist/solvers/z3.js"));`,
+      `assert.equal(typeof setHighsWasmUrl, "function");`,
+      `assert.equal(typeof setPumpkinWasmUrl, "function");`,
+      `const m = new Model("ExportsNode", { solver: "highs" });`,
+      `const x = m.continuous("x", { lb: 0, ub: 6 }); m.objective(maximize(x.mul(3)));`,
+      `assert.equal(await m.solve(), "Optimal"); assert.equal(m.objectiveValue, 18);`,
+      `const mp = new Model("ExportsPumpkin", { solver: "pumpkin" });`,
+      `const xp = mp.integer("xp", { lb: 0, ub: 4 }); mp.objective(maximize(xp.mul(5)));`,
+      `assert.equal(await mp.solve(), "Optimal"); assert.equal(mp.objectiveValue, 20);`,
+      `const mg = new Model("ExportsGlpk", { solver: "glpk" });`,
+      `const xg = mg.continuous("xg", { lb: 0, ub: 10 }); mg.objective(maximize(xg.mul(5)));`,
+      `assert.equal(await mg.solve(), "Optimal"); assert.equal(mg.objectiveValue, 50);`,
+      `const mz = new Model("ExportsZ3", { solver: "z3" });`,
+      `const za = mz.bool("za"); mz.constraint(za);`,
+      `const zr = await mz.check(); assert.equal(zr.status, "Sat"); assert.equal(zr.values.za, true);`,
+      `await killZ3Threads();`,
+    ].join("\n")
+  );
+  execFileSync("node", [path.join(fixture, "node-exports-check.mjs")], {
+    cwd: fixture,
+    stdio: "pipe",
+  });
+  console.log("PASS npm tarball: Node.js resolves exports 'node' condition cleanly across all 4 solvers");
 
   await writeFile(path.join(fixture, "index.html"), '<script type="module" src="./main.js"></script>');
   await writeFile(
@@ -876,6 +915,13 @@ try {
       `  z3WasmUrl: new URL('z3-solver/build/z3-built.wasm', import.meta.url).href,`,
       `});`,
       source,
+      `window.runPumpkinCheck = async (useWorker = false) => {`,
+      `  const pm = new Model('PumpkinBundler', { solver: 'pumpkin' });`,
+      `  const px = pm.integer('px', { lb: 0, ub: 6 });`,
+      `  pm.objective(maximize(px.mul(10)));`,
+      `  const status = await pm.solve({ useWorker });`,
+      `  return { status, objective: pm.objectiveValue, px: px.value };`,
+      `};`,
       `window.runGlpkCheck = async () => {`,
       `  const gm = new Model('GlpkBundler', { solver: 'glpk' });`,
       `  const gx = gm.integer('gx', { lb: 0, ub: 7 });`,
@@ -928,16 +974,20 @@ try {
     await Promise.all(webpackJsFiles.map(async (f) => (await readFile(path.join(webpackRoot, f), "utf8")).includes("check_with_callback")))
   ).some(Boolean);
   assert(hasPumpkinWorkerChunk, "Webpack output missing Pumpkin worker chunk");
-  console.log("PASS consumer Webpack build: discovers and emits Z3, HiGHS, and Pumpkin assets");
+  for (const wf of webpackFiles.filter((f) => f.endsWith(".js"))) {
+    const wCode = await readFile(path.join(webpackRoot, wf), "utf8");
+    assert(!/file:\/\/\//.test(wCode), `Webpack bundle ${wf} leaked local file:/// path`);
+  }
+  console.log("PASS consumer Webpack build: discovers and emits Z3, HiGHS, and Pumpkin assets with zero file:/// leaks");
 
-  await runtime(path.join(packageRoot, "dist/browser"), "washi.js", true);
-  await runtime(path.join(packageRoot, "dist/browser"), "washi.min.js", false);
+  await runtime(path.join(packageRoot, "dist"), "washi.js", true);
+  await runtime(path.join(packageRoot, "dist"), "washi.min.js", false);
   await runtime(viteRoot, viteEntry, true, "/");
   await runtime(webpackRoot, "app.js", false, "/");
-  await runtime(path.join(packageRoot, "dist/browser"), "washi.js", true, "/");
-  await runtime(path.join(packageRoot, "dist/browser"), "washi.min.js", false, "/");
+  await runtime(path.join(packageRoot, "dist"), "washi.js", true, "/");
+  await runtime(path.join(packageRoot, "dist"), "washi.min.js", false, "/");
 
-  await testZ3WorkerErrorAndRecovery(path.join(packageRoot, "dist/browser"), peerRoot);
+  await testZ3WorkerErrorAndRecovery(path.join(packageRoot, "dist"), peerRoot);
   await testInlineWasmAndFetchFreeVm(packageRoot);
 
   if (process.env.RUN_DISTRIBUTION_BROWSER === "1") {
@@ -966,13 +1016,12 @@ try {
     }
     let viteDevServer = null;
     try {
-      const cdn = await serve(path.join(packageRoot, "dist/browser"));
-      const cdnIsolated = await serve(path.join(packageRoot, "dist/browser"), true);
-      const libCdn = await serve(path.join(packageRoot, "dist/lib"));
+      const cdn = await serve(path.join(packageRoot, "dist"));
+      const cdnIsolated = await serve(path.join(packageRoot, "dist"), true);
       const peerCdn = await serve(peerRoot, true);
       await mkdir(path.join(fixture, "pages"));
 
-      // Verify consumer Vite dev (without optimizeDeps.exclude), Vite build, and Webpack 5 build solve HiGHS, GLPK, and Z3 in Chromium
+      // Verify consumer Vite dev (without optimizeDeps.exclude), Vite build, and Webpack 5 build solve HiGHS (both worker modes), Pumpkin (both worker modes), GLPK, and Z3 in Chromium
       viteDevServer = await createViteDevServer({
         root: fixture,
         configFile: false,
@@ -1001,31 +1050,42 @@ try {
         bundlerPage.on("pageerror", (err) => bundlerErrors.push(err.message));
         await bundlerPage.goto(`${bundlerOrigin}/index.html`);
         await bundlerPage.waitForFunction(
-          () => typeof window.runGlpkCheck === "function" && typeof window.runZ3Check === "function",
+          () => typeof window.runPumpkinCheck === "function" && typeof window.runGlpkCheck === "function" && typeof window.runZ3Check === "function",
           { timeout: 30_000 }
         );
         const bundlerOutcome = await timeout(
           bundlerPage.evaluate(async () => ({
-            hi: await window.runPlan(true, true),
+            hiMain: await window.runPlan(true, false),
+            hiWorker: await window.runPlan(true, true),
+            pMain: await window.runPumpkinCheck(false),
+            pWorker: await window.runPumpkinCheck(true),
             glpk: await window.runGlpkCheck(),
             z3: await window.runZ3Check(),
           })),
           30_000
         );
         assert.deepEqual(bundlerErrors, [], `${bundlerLabel} unexpected pageerrors: ${bundlerErrors.join("; ")}`);
-        assert.deepEqual(bundlerOutcome.hi, expected);
+        assert.deepEqual(bundlerOutcome.hiMain, expected);
+        assert.deepEqual(bundlerOutcome.hiWorker, expected);
+        assert.deepEqual(bundlerOutcome.pMain, { status: "Optimal", objective: 60, px: 6 });
+        assert.deepEqual(bundlerOutcome.pWorker, { status: "Optimal", objective: 60, px: 6 });
         assert.deepEqual(bundlerOutcome.glpk, { status: "Optimal", objective: 28, gx: 7 });
         assert.deepEqual(bundlerOutcome.z3, { status: "Sat", za: true });
         await bundlerCtx.close();
-        console.log(`PASS Chromium: ${bundlerLabel} solves HiGHS, GLPK, and Z3 (via registerZ3Solver + import.meta.url)`);
+        console.log(`PASS Chromium: ${bundlerLabel} solves HiGHS (main + worker), Pumpkin (main + worker), GLPK, and Z3`);
       }
+
+      // Mount unified dist/ same-origin inside pagesRoot so ESM explicit { useWorker: true } works cleanly same-origin
+      await cp(path.join(packageRoot, "dist"), path.join(fixture, "pages", "same-origin"), { recursive: true });
       const cases = [
-        ["vite", viteRoot, null], ["webpack", webpackRoot, null],
-        ["esm", path.join(fixture, "pages"), `<script type="module">import {Model, maximize} from '${cdn}/factory/washi.js';${source}</script>`],
-        ["iife", path.join(fixture, "pages"), `<script src="${cdn}/factory/washi.min.js"></script><script>const {Model, maximize}=Washi;${source}</script>`],
+        ["vite", viteRoot, null, true],
+        ["webpack", webpackRoot, null, true],
+        ["esm-same-origin", path.join(fixture, "pages"), `<script type="module">import {Model, maximize} from './same-origin/washi.js';${source}</script>`, true],
+        ["esm-cross-origin", path.join(fixture, "pages"), `<script type="module">import {Model, maximize} from '${cdn}/factory/washi.js';${source}</script>`, false],
+        ["iife", path.join(fixture, "pages"), `<script src="${cdn}/factory/washi.min.js"></script><script>const {Model, maximize}=Washi;${source}</script>`, true],
       ];
       await writeFile(path.join(webpackRoot, "index.html"), '<script src="./app.js"></script>');
-      for (const [name, root, content] of cases) {
+      for (const [name, root, content, supportsWorker] of cases) {
         if (content) await writeFile(path.join(root, `${name}.html`), content);
         const site = await serve(root);
         for (const base of ["/", "/factory/"]) {
@@ -1038,11 +1098,27 @@ try {
           const page = await context.newPage();
           await page.goto(`${site}${base}${content ? name + ".html" : "index.html"}`);
           await page.waitForFunction(() => typeof window.runPlan === "function");
-          for (const useWorker of [false, true]) check(await timeout(page.evaluate((worker) => window.runPlan(true, worker), useWorker)));
+          check(await timeout(page.evaluate(() => window.runPlan(true, false))));
           check(await timeout(page.evaluate(() => window.runPlan(false, false))));
+          if (supportsWorker) {
+            check(await timeout(page.evaluate(() => window.runPlan(true, true))));
+          } else {
+            const crossErr = await timeout(page.evaluate(async () => {
+              try {
+                await window.runPlan(true, true);
+                return null;
+              } catch (e) {
+                return e?.message || String(e);
+              }
+            }));
+            assert(
+              crossErr && crossErr.includes("useWorker: false") && crossErr.includes("dist/washi.min.js"),
+              `Expected actionable cross-origin Worker error for ${name}, got: ${crossErr}`
+            );
+          }
           assert.deepEqual(blocked, []);
           await context.close();
-          console.log(`PASS Chromium: ${base}${name} (fresh context, local / cross-origin assets, external network blocked)`);
+          console.log(`PASS Chromium: ${base}${name} (${supportsWorker ? "main + worker" : "main + actionable cross-origin Worker error"}, external network blocked)`);
         }
       }
 
@@ -1211,8 +1287,60 @@ try {
       assertOriginSuiteResult(srcdocSbOutcome.data, false);
       console.log("PASS Chromium: srcdoc sandbox='allow-scripts' iframe (opaque window.origin -> main thread)");
 
+      // 100% offline file:// double-click test (Classic <script> washi.min.js + inline packs only, zero .wasm files)
+      const offlineDir = path.join(fixture, "offline-file");
+      await mkdir(path.join(offlineDir, "solvers"), { recursive: true });
+      await cp(path.join(packageRoot, "dist/washi.min.js"), path.join(offlineDir, "washi.min.js"));
+      await cp(path.join(packageRoot, "dist/solvers/highs-inline.js"), path.join(offlineDir, "solvers/highs-inline.js"));
+      await cp(path.join(packageRoot, "dist/solvers/pumpkin-inline.js"), path.join(offlineDir, "solvers/pumpkin-inline.js"));
+      const offlineHtmlPath = path.join(offlineDir, "index.html");
+      await writeFile(
+        offlineHtmlPath,
+        `<!doctype html><html><body>
+          <script src="./washi.min.js"></script>
+          <script src="./solvers/highs-inline.js"></script>
+          <script src="./solvers/pumpkin-inline.js"></script>
+          <script>
+            window.runOfflineFile = async () => {
+              const { Model, expr, maximize } = window.Washi;
+              const mh = new Model("OfflineHighs");
+              const x = mh.integer("x", { lb: 0 });
+              const y = mh.integer("y", { lb: 0 });
+              mh.objective(maximize(expr\`30 * \${x} + 50 * \${y}\`));
+              mh.constraint(expr\`\${x} + 2 * \${y} <= 40\`);
+              mh.constraint(expr\`2 * \${x} + \${y} <= 50\`);
+              const hStatus = await mh.solve();
+              const mp = new Model("OfflinePumpkin", { solver: "pumpkin" });
+              const px = mp.integer("px", { lb: 0, ub: 10 });
+              mp.constraint(expr\`\${px} <= 6\`);
+              mp.objective(maximize(expr\`10 * \${px}\`));
+              const pStatus = await mp.solve();
+              const mc = new Model("OfflinePumpkinCheck", { solver: "pumpkin" });
+              const a = mc.bool("a");
+              mc.constraint(a, "must_a");
+              mc.constraint(a.not(), "forbid_a");
+              const pChk = await mc.check();
+              return { hStatus, hObj: mh.objectiveValue, pStatus, pObj: mp.objectiveValue, pCheckStatus: pChk.status, pUnsatCore: pChk.unsatCore };
+            };
+          </script>
+        </body></html>`
+      );
+      const offlineCtx = await browser.newContext();
+      await offlineCtx.setOffline(true);
+      const offlinePage = await offlineCtx.newPage();
+      await offlinePage.goto(`file://${offlineHtmlPath}`);
+      await offlinePage.waitForFunction(() => typeof window.runOfflineFile === "function");
+      const offlineRes = await timeout(offlinePage.evaluate(() => window.runOfflineFile()));
+      assert.equal(offlineRes.hStatus, "Optimal");
+      assert.equal(offlineRes.hObj, 1100);
+      assert.equal(offlineRes.pStatus, "Optimal");
+      assert.equal(offlineRes.pObj, 60);
+      assert.equal(offlineRes.pCheckStatus, "Unsat");
+      assert(offlineRes.pUnsatCore?.includes("must_a") && offlineRes.pUnsatCore?.includes("forbid_a"));
+      await offlineCtx.close();
+      console.log("PASS Chromium: file:// offline double-click (washi.min.js + inline packs only, setOffline(true)) solves HiGHS & Pumpkin");
+
       // 3. Same-origin about:blank iframe (location.origin is "null", effective window.origin is inherited HTTP: defaults to calling thread, supports explicit { useWorker: true })
-      await cp(path.join(packageRoot, "dist/browser"), path.join(fixture, "pages", "same-origin"), { recursive: true });
       for (const [blankLabel, scriptSrc] of [
         ["cross-origin CDN", `${cdn}/factory/washi.min.js`],
         ["same-origin bundle", `${sandboxHostSite}/same-origin/washi.min.js`],
@@ -1464,7 +1592,7 @@ try {
         browser,
         serve,
         fixture,
-        browserRoot: path.join(packageRoot, "dist/browser"),
+        browserRoot: path.join(packageRoot, "dist"),
         peerAssets: peerCdn,
       });
 
@@ -1538,42 +1666,58 @@ try {
 
       const cspTestScenarios = [
         {
-          label: "ESM core-first (default + main-thread + worker)",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
-          workerModes: [undefined, false, true],
-          forbidBlobs: false,
+          label: "Cross-origin CDN ESM core-first ultra-strict (connect-src 'none', worker-src 'none')",
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          workerModes: [undefined, false],
+          forbidBlobs: true,
           forbidWasmRequests: true,
-          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+          html: () => `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
             const base = "${cdn}/factory/";
             const washi = await import(base + "washi.js");
             await import(base + "solvers/highs-inline.js");
             await import(base + "solvers/pumpkin-inline.js");
             const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-            window.runStrictCspInline = () => run(washi, [undefined, false, true]);
+            window.runStrictCspInline = () => run(washi, [undefined, false]);
           </script></body></html>`,
         },
         {
-          label: "ESM pack-first (default + main-thread + worker)",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
-          workerModes: [undefined, false, true],
-          forbidBlobs: false,
+          label: "Cross-origin CDN ESM pack-first ultra-strict (connect-src 'none', worker-src 'none')",
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          workerModes: [undefined, false],
+          forbidBlobs: true,
           forbidWasmRequests: true,
-          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+          html: () => `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
             const base = "${cdn}/factory/";
             await import(base + "solvers/highs-inline.js");
             await import(base + "solvers/pumpkin-inline.js");
             const washi = await import(base + "washi.js");
+            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
+            window.runStrictCspInline = () => run(washi, [undefined, false]);
+          </script></body></html>`,
+        },
+        {
+          label: "Same-origin ESM core-first with Worker CSP (connect-src 'none', worker-src 'self')",
+          csp: (selfOrigin) => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${selfOrigin}; worker-src ${selfOrigin}; connect-src 'none'`,
+          workerModes: [undefined, false, true],
+          forbidBlobs: true,
+          forbidWasmRequests: true,
+          serveDistSameOrigin: true,
+          html: (selfOrigin) => `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+            const base = "${selfOrigin}/dist/";
+            const washi = await import(base + "washi.js");
+            await import(base + "solvers/highs-inline.js");
+            await import(base + "solvers/pumpkin-inline.js");
             const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
             window.runStrictCspInline = () => run(washi, [undefined, false, true]);
           </script></body></html>`,
         },
         {
           label: "Classic <script> core-first ultra-strict (connect-src 'none', worker-src 'none')",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
           workerModes: [undefined, false],
           forbidBlobs: true,
           forbidWasmRequests: true,
-          html: `<!doctype html><html><body>
+          html: () => `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/washi.min.js"></script>
             <script src="${cdn}/factory/solvers/highs-inline.js"></script>
@@ -1586,11 +1730,11 @@ try {
         },
         {
           label: "Classic <script> pack-first ultra-strict (connect-src 'none', worker-src 'none')",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src 'none'; connect-src 'none'`,
           workerModes: [undefined, false],
           forbidBlobs: true,
           forbidWasmRequests: true,
-          html: `<!doctype html><html><body>
+          html: () => `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/solvers/highs-inline.js"></script>
             <script src="${cdn}/factory/solvers/pumpkin-inline.js"></script>
@@ -1603,11 +1747,11 @@ try {
         },
         {
           label: "Classic <script> with Worker CSP (connect-src 'none', worker-src blob:)",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'none'`,
           workerModes: [true],
           forbidBlobs: false,
           forbidWasmRequests: true,
-          html: `<!doctype html><html><body>
+          html: () => `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/washi.min.js"></script>
             <script src="${cdn}/factory/solvers/highs-inline.js"></script>
@@ -1619,36 +1763,24 @@ try {
           </body></html>`,
         },
         {
-          label: "dist/lib/washi.js zero-option under worker-src 'none'",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${libCdn}; connect-src ${libCdn}; worker-src 'none'`,
+          label: "dist/washi.js zero-option under worker-src 'none'",
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
           workerModes: [undefined],
           forbidBlobs: true,
           forbidWasmRequests: false,
-          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
-            const washi = await import("${libCdn}/factory/washi.js");
-            const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
-            window.runStrictCspInline = () => run(washi, [undefined]);
-          </script></body></html>`,
-        },
-        {
-          label: "dist/browser/washi.js zero-option under worker-src 'none'",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
-          workerModes: [undefined],
-          forbidBlobs: true,
-          forbidWasmRequests: false,
-          html: `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
+          html: () => `<!doctype html><html><body><script>${cspTrackScript}</script><script type="module">
             const washi = await import("${cdn}/factory/washi.js");
             const run = ${cspRunnerFn.replace(/\\`/g, "`").replace(/\\\$/g, "$")};
             window.runStrictCspInline = () => run(washi, [undefined]);
           </script></body></html>`,
         },
         {
-          label: "dist/browser/washi.min.js zero-option under worker-src 'none'",
-          csp: `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
+          label: "dist/washi.min.js zero-option under worker-src 'none'",
+          csp: () => `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; connect-src ${cdn}; worker-src 'none'`,
           workerModes: [undefined],
           forbidBlobs: true,
           forbidWasmRequests: false,
-          html: `<!doctype html><html><body>
+          html: () => `<!doctype html><html><body>
             <script>${cspTrackScript}</script>
             <script src="${cdn}/factory/washi.min.js"></script>
             <script>
@@ -1660,14 +1792,29 @@ try {
       ];
 
       for (const scenario of cspTestScenarios) {
-        const cspServer = createServer((_req, res) => {
-          res.setHeader("Content-Security-Policy", scenario.csp);
+        let selfOrigin = "";
+        const cspServer = createServer(async (req, res) => {
+          const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+          if (scenario.serveDistSameOrigin && pathname.startsWith("/dist/")) {
+            try {
+              const bytes = await readFile(path.join(packageRoot, pathname.slice(1)));
+              res.setHeader("Content-Type", pathname.endsWith(".wasm") ? "application/wasm" : "text/javascript");
+              res.end(bytes);
+              return;
+            } catch {
+              res.writeHead(404);
+              res.end("missing");
+              return;
+            }
+          }
+          res.setHeader("Content-Security-Policy", scenario.csp(selfOrigin));
           res.setHeader("Content-Type", "text/html");
-          res.end(scenario.html);
+          res.end(scenario.html(selfOrigin));
         });
         await new Promise((resolve) => cspServer.listen(0, "127.0.0.1", resolve));
         servers.push(cspServer);
         const cspSite = `http://127.0.0.1:${cspServer.address().port}`;
+        selfOrigin = cspSite;
 
         const cspCtx = await browser.newContext();
         const cspPage = await cspCtx.newPage();
