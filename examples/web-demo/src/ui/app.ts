@@ -103,7 +103,10 @@ export function detectSolverInCode(code: string): PlaygroundSolver | null {
 }
 
 export interface PlaygroundAppDeps {
-  executeCode?: (code: string) => Promise<ExecutionResult>;
+  executeCode?: (
+    code: string,
+    options?: { defaultSolver?: PlaygroundSolver }
+  ) => Promise<ExecutionResult>;
 }
 
 export function initApp(deps: PlaygroundAppDeps = {}) {
@@ -389,7 +392,9 @@ export function initApp(deps: PlaygroundAppDeps = {}) {
     if (unsatCoreBox) unsatCoreBox.style.display = "none";
 
     try {
-      const result = await runCode(codeTextarea.value);
+      const result = await runCode(codeTextarea.value, {
+        defaultSolver: currentSolver,
+      });
 
       if (!result.success) {
         currentModel = null;
@@ -659,7 +664,9 @@ export function initApp(deps: PlaygroundAppDeps = {}) {
   runBtn.addEventListener("click", runOptimization);
 
   genLpBtn.addEventListener("click", async () => {
-    const result = await runCode(codeTextarea.value);
+    const result = await runCode(codeTextarea.value, {
+      defaultSolver: currentSolver,
+    });
     const snapshot =
       result.modelSnapshot ??
       (result.model ? createPlaygroundModelSnapshot(result.model) : null);

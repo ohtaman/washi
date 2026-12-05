@@ -14,6 +14,7 @@ interface PlaygroundWorkerRequest {
   requestId: number;
   code: string;
   assetUrls?: PlaygroundAssetUrls | null;
+  defaultSolver?: string;
 }
 
 let assetsConfigured = false;
@@ -28,7 +29,7 @@ const workerScope = self as unknown as {
 };
 
 workerScope.onmessage = async (event: MessageEvent<PlaygroundWorkerRequest>) => {
-  const { requestId, code, assetUrls } = event.data;
+  const { requestId, code, assetUrls, defaultSolver } = event.data;
   try {
     if (!assetsConfigured && assetUrls) {
       assetsConfigured = true;
@@ -36,7 +37,10 @@ workerScope.onmessage = async (event: MessageEvent<PlaygroundWorkerRequest>) => 
       setPumpkinWasmUrl(assetUrls.pumpkinWasmUrl);
       setZ3Assets({ jsUrl: assetUrls.z3JsUrl, wasmUrl: assetUrls.z3WasmUrl });
     }
-    const raw = await executeModelCode(code);
+    const raw = await executeModelCode(
+      code,
+      defaultSolver ? { defaultSolver } : undefined
+    );
     // `Model` instances contain functions/Maps and are omitted over postMessage; UI uses `modelSnapshot`.
     const { model: _omitModel, ...serializable } = raw;
     workerScope.postMessage({

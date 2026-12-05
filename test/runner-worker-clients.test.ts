@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { Model, expr, maximize, not } from "../src/index.js";
-import { createPlaygroundModelSnapshot } from "../examples/web-demo/src/ui/runner.js";
+import { Model, expr, maximize, not, setDefaultSolver } from "../src/index.js";
+import {
+  createPlaygroundModelSnapshot,
+  executeModelCode,
+} from "../examples/web-demo/src/ui/runner.js";
 
 class MockWebWorker {
   static instances: MockWebWorker[] = [];
@@ -158,7 +161,9 @@ describe("Worker-isolated runner clients & Playground model snapshots", () => {
         z3WasmUrl: "https://washi.ohtaman.dev/solvers/z3-built.wasm",
       };
 
-      const p1 = executeModelCodeInWorker("const m = new Model();", assets);
+      const p1 = executeModelCodeInWorker("const m = new Model();", assets, {
+        defaultSolver: "pumpkin",
+      });
       expect(MockWebWorker.instances).toHaveLength(1);
       const w1 = MockWebWorker.instances[0];
       expect(w1.options).toEqual({ type: "module" });
@@ -166,6 +171,7 @@ describe("Worker-isolated runner clients & Playground model snapshots", () => {
         requestId: 1,
         code: "const m = new Model();",
         assetUrls: assets,
+        defaultSolver: "pumpkin",
       });
 
       w1.emitMessage({
@@ -199,6 +205,42 @@ describe("Worker-isolated runner clients & Playground model snapshots", () => {
         error: expect.stringMatching(/timed out/i),
       });
       expect(w1.terminated).toBe(true);
+    });
+
+    it("applies defaultSolver in executeModelCode when snippet omits solver while preserving explicit overrides", async () => {
+      const { PumpkinSolver } = await import("../src/modeler/solvers/pumpkin.js");
+      const pumpkinCheckSpy = vi.spyOn(PumpkinSolver.prototype, "check");
+      try {
+        setDefaultSolver("highs");
+        const pumpkinDefaultRes = await executeModelCode(
+          `
+            const m = new Model("DefaultPumpkinCheck");
+            const a = m.bool("a");
+            m.constraint(a, "c1");
+            await m.check();
+          `,
+          { defaultSolver: "pumpkin" }
+        );
+        expect(pumpkinDefaultRes.success).toBe(true);
+        expect(pumpkinDefaultRes.modelSnapshot?.status).toBe("Sat");
+        expect(pumpkinCheckSpy).toHaveBeenCalledTimes(1);
+
+        const explicitHighsRes = await executeModelCode(
+          `
+            const m = new Model("ExplicitHighs", { solver: "highs" });
+            const x = m.integer("x", { lb: 0, ub: 4 });
+            m.objective(maximize(x));
+            await m.solve();
+          `,
+          { defaultSolver: "pumpkin" }
+        );
+        expect(explicitHighsRes.success).toBe(true);
+        expect(explicitHighsRes.modelSnapshot?.status).toBe("Optimal");
+        expect(explicitHighsRes.modelSnapshot?.objectiveValue).toBe(4);
+        expect(pumpkinCheckSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        setDefaultSolver("highs");
+      }
     });
   });
 

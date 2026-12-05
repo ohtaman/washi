@@ -52,7 +52,7 @@ if (typeof window !== "undefined") {
 
 const startPlayground = () =>
   initApp({
-    executeCode: (code) => executeModelCodeInWorker(code, assetUrls),
+    executeCode: (code, options) => executeModelCodeInWorker(code, assetUrls, options),
   });
 
 if (document.readyState === "loading") {

@@ -63,7 +63,7 @@ class LazyPlaygroundWorkerClient {
   run(
     code: string,
     assetUrls?: PlaygroundAssetUrls | null,
-    options: { timeoutMs?: number } = {}
+    options: { timeoutMs?: number; defaultSolver?: string } = {}
   ): Promise<ExecutionResult> {
     let worker: Worker;
     try {
@@ -97,6 +97,7 @@ class LazyPlaygroundWorkerClient {
           requestId,
           code,
           assetUrls: assetUrls ?? null,
+          ...(options.defaultSolver ? { defaultSolver: options.defaultSolver } : {}),
         });
       } catch (err: unknown) {
         this.pending.delete(requestId);
@@ -117,7 +118,7 @@ const sharedPlaygroundClient = new LazyPlaygroundWorkerClient();
 export function executeModelCodeInWorker(
   code: string,
   assetUrls?: PlaygroundAssetUrls | null,
-  options: { timeoutMs?: number } = {}
+  options: { timeoutMs?: number; defaultSolver?: string } = {}
 ): Promise<ExecutionResult> {
   return sharedPlaygroundClient.run(code, assetUrls, options);
 }

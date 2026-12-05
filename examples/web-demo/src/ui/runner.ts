@@ -71,10 +71,17 @@ export function createPlaygroundModelSnapshot(model: Modeler.Model): PlaygroundM
   };
 }
 
+export interface ExecuteModelCodeOptions {
+  defaultSolver?: string;
+}
+
 /**
  * Execute user JavaScript code inside the browser with the HiGHS Web Modeler environment
  */
-export async function executeModelCode(code: string): Promise<ExecutionResult> {
+export async function executeModelCode(
+  code: string,
+  options: ExecuteModelCodeOptions = {}
+): Promise<ExecutionResult> {
   const logs: string[] = [];
   const originalLog = console.log;
   const originalWarn = console.warn;
@@ -98,6 +105,9 @@ export async function executeModelCode(code: string): Promise<ExecutionResult> {
   const startTime = performance.now();
 
   try {
+    if (options.defaultSolver) {
+      Modeler.setDefaultSolver(options.defaultSolver);
+    }
     console.log = customLog;
     console.warn = customWarn;
     console.error = customError;

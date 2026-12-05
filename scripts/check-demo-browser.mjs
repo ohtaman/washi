@@ -310,6 +310,33 @@ export async function runBrowserVerification() {
     assert(!unsatDisplay.text.includes("crew_limit"), `Did not expect unrelated crew_limit in unsatCore: ${unsatDisplay.text}`);
     console.log(`   Pumpkin CP solved makespan=${pumpkinObj} and extracted Unsat Core cleanly!`);
 
+    // Verify selected default solver (#solver-select = pumpkin) forwards into playground-worker
+    // even when pasted code instantiates `new Model()` without an explicit solver option.
+    await page.fill(
+      "#code-editor",
+      [
+        'const m = new Model("WorkerDefaultSolverCheck");',
+        'const a = m.bool("a");',
+        'const b = m.bool("b");',
+        'm.constraint(a, "rule_a");',
+        'm.constraint(not(a), "rule_not_a");',
+        'm.constraint(b, "unrelated_b");',
+        'await m.check();',
+      ].join("\n")
+    );
+    await runAndWait(page);
+    await page.waitForFunction(() => {
+      const el = document.getElementById("metric-status");
+      return el && el.textContent?.trim() === "Unsat";
+    }, { timeout: 20_000 });
+    const workerDefaultUnsat = await page.evaluate(
+      () => document.getElementById("unsat-core-list")?.textContent ?? ""
+    );
+    assert(workerDefaultUnsat.includes("rule_a"), `Expected rule_a from Pumpkin unsatCore, got: ${workerDefaultUnsat}`);
+    assert(workerDefaultUnsat.includes("rule_not_a"), `Expected rule_not_a from Pumpkin unsatCore, got: ${workerDefaultUnsat}`);
+    assert(!workerDefaultUnsat.includes("unrelated_b"), `Did not expect unrelated_b, got: ${workerDefaultUnsat}`);
+    console.log("   Selected default solver (pumpkin) forwarded into Playground worker cleanly!");
+
     // Reset solver select back to default for subsequent tests
     await page.selectOption("#solver-select", "highs");
     await page.waitForTimeout(300);
