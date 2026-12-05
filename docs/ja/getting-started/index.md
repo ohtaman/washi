@@ -1,6 +1,6 @@
 # インストールと入門
 
-**WaSHI**（WebAssembly-backed, Solver-independent, High-level modeling Interface）は、TypeScript / JavaScript 向けの数理最適化ライブラリです。Python の PuLP のように直感的な代数形式で、タグ付きテンプレート（`expr`）を使って数式を記述でき、**Node.js (18+)** やモダンブラウザ上で数理最適化・制約プログラミングのモデリングができます。
+**WaSHI**（WebAssembly-backed, Solver-independent, High-level modeling Interface）は、TypeScript / JavaScript 向けの数理最適化ライブラリです。Python の PuLP のように直感的な代数形式で、タグ付きテンプレート（`expr`）を使って数式を記述でき、**Node.js** やモダンブラウザ上で数理最適化・制約プログラミングのモデリングができます。
 
 ---
 
