@@ -302,32 +302,13 @@ export function buildSchedulingMipModel(api, initialValuesByName = null) {
 }
 
 /**
- * Rebuild library (and optionally browser) distribution bundles silently before benchmarking
+ * Rebuild unified `dist/` bundles silently before benchmarking
  * so `npm run bench` / `node scripts/run-benchmarks.mjs` never measures stale `dist/` artifacts
  * and `--json` stdout remains clean.
  */
-export async function rebuildBenchmarkArtifacts({ includeBrowser = false } = {}) {
-  const { build } = await import("vite");
-  await build({
-    configFile: path.join(repoRoot, "vite.config.lib.ts"),
-    logLevel: "silent",
-  });
-  process.env.WASHI_BROWSER_FORMAT = "runtime";
-  await build({
-    configFile: path.join(repoRoot, "vite.config.browser.ts"),
-    logLevel: "silent",
-  });
-  delete process.env.WASHI_BROWSER_FORMAT;
-
-  if (includeBrowser) {
-    delete process.env.WASHI_BROWSER_FORMAT;
-    process.env.WASHI_BROWSER_TARGET = "core";
-    await build({
-      configFile: path.join(repoRoot, "vite.config.browser.ts"),
-      logLevel: "silent",
-    });
-    delete process.env.WASHI_BROWSER_TARGET;
-  }
+export async function rebuildBenchmarkArtifacts({ includeBrowser: _includeBrowser = false } = {}) {
+  const { buildDist } = await import("./build-dist.mjs");
+  await buildDist({ logLevel: "silent" });
 }
 
 async function loadWashiModules({ includeBrowser = false, rebuild } = {}) {
@@ -340,9 +321,9 @@ async function loadWashiModules({ includeBrowser = false, rebuild } = {}) {
   if (rebuild !== false) {
     await rebuildBenchmarkArtifacts({ includeBrowser });
   }
-  const distWashi = path.join(repoRoot, "dist/lib/washi.js");
-  const distHighs = path.join(repoRoot, "dist/lib/solvers/highs.js");
-  const distGlpk = path.join(repoRoot, "dist/lib/solvers/glpk.js");
+  const distWashi = path.join(repoRoot, "dist/washi.node.js");
+  const distHighs = path.join(repoRoot, "dist/solvers/highs.node.js");
+  const distGlpk = path.join(repoRoot, "dist/solvers/glpk.node.js");
   const cacheBust = `?v=${Date.now()}`;
   const api = await import(`${pathToFileURL(distWashi).href}${cacheBust}`);
   const highs = await import(`${pathToFileURL(distHighs).href}${cacheBust}`);
@@ -790,12 +771,12 @@ export async function executeBrowserScenario({
 }
 
 /**
- * Optional Browser Worker benchmark runner using headless Chromium (Playwright) against `dist/browser`.
+ * Optional Browser Worker benchmark runner using headless Chromium (Playwright) against unified `dist/`.
  * Clearly separated from Node.js measurements because Browser Worker solves include
  * Worker lifecycle, structured-clone message passing, and separate-thread WASM execution.
  */
 async function runBrowserWorkerBenchmarks({ iterations, versions, warmStartHints }) {
-  const browserDistRoot = path.join(repoRoot, "dist/browser");
+  const browserDistRoot = path.join(repoRoot, "dist");
   const { chromium } = await import("playwright");
   const fixture = await mkdtemp(path.join(os.tmpdir(), "washi-bench-browser-"));
   const server = createServer(async (req, res) => {

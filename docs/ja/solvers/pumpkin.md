@@ -163,7 +163,7 @@ const workerModel = new Model({ solver: new PumpkinSolver({ useWorker: true }) }
 
 `pumpkin.wasm` の読み込みに失敗した場合や HTML のエラーページが返された場合、外部 CDN へフォールバックせず、試行した URL を含むエラーを投げます。
 
-`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()`・`check()`・`warmupPumpkin()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/browser/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むだけで `fetch()` なしで動作します（`worker-src blob:` が許可されている場合は `{ useWorker: true }` でも `fetch()` なしで動作します）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
+`fetch()` がブロックされる厳格な CSP 環境（`connect-src 'none'`）では、最初の `solve()`・`check()`・`warmupPumpkin()` の前に自己登録型インライン WASM パック（`@ohtaman/washi/solvers/pumpkin-inline` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方に対応）を読み込むだけで `fetch()` なしで動作します（`worker-src blob:` が許可されている場合は `{ useWorker: true }` でも `fetch()` なしで動作します）。詳細は[実行環境とデプロイ](../getting-started/runtimes.md#csp-fetch-free)を参照してください。
 
 ---
 

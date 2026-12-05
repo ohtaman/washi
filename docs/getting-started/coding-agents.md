@@ -137,15 +137,15 @@ Use WaSHI's self-registering inline WASM packs (`solvers/highs-inline.js` and `s
 
 ```text
 Create a self-contained single-file HTML optimization app using @ohtaman/washi via ESM (<script type="module">) and inline WASM packs so it runs with zero .wasm fetch() calls inside hosted AI sandboxes:
-- Import Model, expr, maximize from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js".
-- Import side-effect packs "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" and "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js" before solving.
+- Import Model, expr, maximize from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js".
+- Import side-effect packs "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js" and "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js" before solving.
 - Pass { timeLimit: 5 } in m.solve(...) and m.check(...), and verify every feasible solve with m.verify().
 - Include interactive sliders/inputs, optimal results, and conflict diagnosis via await m.check({ solver: "pumpkin" }) when infeasible.
 ```
 
 **Verified sharing workflows by platform**:
 - **Claude.ai Artifacts**: Verified on both edit views and **Publish / Share** links (`*-inline.js`); share the published URL directly or download the `.html` file.
-- **Gemini Canvas**: Verified with both the default calling-thread mode and `{ useWorker: true }`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
+- **Gemini Canvas**: Verified with default calling-thread ESM (`dist/washi.js`) and with `{ useWorker: true }` via classic `dist/washi.min.js`; click **Publish to Google Sites** for an instant shareable URL, or copy the HTML code.
 - **ChatGPT & Codex**: Verified in inline visualizations (`*-inline.js`; prefer ESM `<script type="module">` over classic `<script>` to avoid dynamic-injection load races); export or copy the `.html` file to share directly or deploy to static hosting.
 - **Antigravity**: The built-in HTML artifact preview omits `'wasm-unsafe-eval'` from its CSP (so WebAssembly cannot compile inside the preview pane); preview via a local server in the built-in browser or open the exported `.html` in Chrome/Safari.
 
@@ -155,7 +155,7 @@ For a lightweight CDN-backed `.html` file that opens by double-clicking (`file:/
 
 ```text
 Package this @ohtaman/washi optimization model into a standalone .html file with inline HTML, CSS, and JavaScript so team members can open it directly by double-clicking (file://).
-- Load WaSHI from https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js (global window.Washi).
+- Load WaSHI from https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js (global window.Washi).
 - Provide a textarea / CSV file input, a "Solve" button, a table displaying the optimal assignment, and a conflict report using await m.check() if status is "Infeasible".
 - Verify every feasible solve with m.verify().
 ```

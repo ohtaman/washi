@@ -1,6 +1,7 @@
 import {
   assertBrowserWebWorkerAvailable,
   isBrowserWebWorkerAvailable,
+  wrapWorkerConstructionError,
 } from "../browser-worker.js";
 import { latchDefaultWasmSource, peekLatchedDefaultWasmSource } from "../embedded-wasm.js";
 import {
@@ -265,7 +266,12 @@ export function createPumpkinWorkerClient(
     if (worker) {
       return worker;
     }
-    const w = createWorker();
+    let w: Worker;
+    try {
+      w = createWorker();
+    } catch (err) {
+      throw wrapWorkerConstructionError("Pumpkin", err);
+    }
     w.onmessage = (event: MessageEvent<PumpkinWorkerIncomingMessage>) => {
       const data = event.data;
       const task = activeTask;

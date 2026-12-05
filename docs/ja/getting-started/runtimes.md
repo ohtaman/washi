@@ -7,8 +7,8 @@ WaSHI は WebAssembly ソルバーを同梱しており、JavaScript / TypeScrip
 | **Node.js・Bun・Deno** | `@ohtaman/washi`（Deno は `npm:@ohtaman/washi`） | パッケージ内の `.wasm` を直接読み込みます。HTTP ヘッダー不要。 |
 | **Vite・Next.js・Webpack・Rollup** | `@ohtaman/washi` | HiGHS と Pumpkin は標準で呼び出し元スレッド（`useWorker: false`）上で実行されます。バックグラウンド実行には `{ useWorker: true }` を指定してください。 |
 | **Tauri・Capacitor・PWA** | `@ohtaman/washi`（標準の Vite ビルド） | オフライン動作。Content Security Policy（`CSP`）の `script-src` に `'wasm-unsafe-eval'` を指定します（`{ useWorker: true }` を使う場合は `worker-src 'self' blob:` も必要）。 |
-| **ブラウザ ESM（`<script type="module">`）** | `dist/browser/washi.js` | セルフホスト時は `dist/browser/` 配下のファイル一式をそのまま配置します。 |
-| **単一 HTML / CDN（`<script>`）** | `dist/browser/washi.min.js` | `window.Washi` を公開します。CDN 版は `file://` でも直接実行できます。 |
+| **ブラウザ ESM（`<script type="module">`）** | `dist/washi.js` | セルフホスト時は `dist/` 一式を配置します。クロスオリジン CDN では既定の `useWorker: false` で動作します。 |
+| **単一 HTML / CDN（`<script>`）** | `dist/washi.min.js` | `window.Washi` を公開します。クロスオリジンでの `{ useWorker: true }` や `file://` でも直接実行できます。 |
 
 ---
 
@@ -69,7 +69,7 @@ if (m.hasPrimalSolution) {
 
 ### モダンバンドラーと静的サイト配信
 
-パッケージのルートエクスポート（`@ohtaman/washi`）は、`import`・`default` 条件で `./dist/lib/washi.js` に、`types` 条件で `./dist/types/index.d.ts` に解決されます。この統一 ESM バンドルが、実行時に Node.js とブラウザ環境を自動判別します：
+パッケージのルートエクスポート（`@ohtaman/washi`）は、`node` 条件で `./dist/washi.node.js`、`default` 条件（ブラウザ・バンドラー向け）で `./dist/washi.js`、`types` 条件で `./dist/types/index.d.ts` に解決され、重複のない単一の共有コアチャンク（`dist/core-*.js`）と `.wasm` 群を参照します：
 
 ```typescript
 import { Model, maximize } from "@ohtaman/washi";
@@ -177,11 +177,11 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
 
 ```html
 <script type="module">
-  // npm CDN からの読み込み（セルフホスト時は "./dist/browser/washi.js" 等。HiGHS・Pumpkin を同梱）:
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
+  // npm CDN からの読み込み（セルフホスト時は "./dist/washi.js" 等。HiGHS・Pumpkin を同梱）:
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
   // オプションのソルバープラグイン:
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.js";
-  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/glpk.js";
+  // import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/z3.js";
 
   const m = new Model("BrowserESM");
   const x = m.integer("x", { lb: 0, ub: 100 });
@@ -215,8 +215,8 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
     <h1>WaSHI Browser Optimization</h1>
     <pre id="output">Solving...</pre>
 
-    <!-- CDN からの WaSHI コア + 同梱 HiGHS・Pumpkin（MIT）読み込み（セルフホスト時は "./dist/browser/washi.min.js" 等） -->
-    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+    <!-- CDN からの WaSHI コア + 同梱 HiGHS・Pumpkin（MIT）読み込み（セルフホスト時は "./dist/washi.min.js" 等） -->
+    <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 
     <script>
       (async () => {
@@ -257,15 +257,15 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
 
 WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳格な `CSP` 環境でセルフホストする場合は、次の 3 点を設定します：
 
-### 1. `dist/browser/` ディレクトリをそのまま配置する
+### 1. `dist/` ディレクトリをそのまま配置する
 
-`node_modules/@ohtaman/washi/dist/browser/` をディレクトリ構造ごと同一オリジンへ配置してください。`{ useWorker: true }` を指定した場合、ESM バンドルとクラシック `<script>` 向け `washi.min.js` のいずれも `solvers/highs-worker.js`・`solvers/pumpkin-worker.js` を Web Worker として起動します。ESM エントリーポイントとこれらの Worker スクリプトは、`dist/browser/` 配下のハッシュ付き `*.js` チャンクを相対パスで参照します。
+`node_modules/@ohtaman/washi/dist/`（`.js` チャンクおよび `solvers/` サブディレクトリ）をディレクトリ構造ごと同一オリジンへ配置してください。同一オリジン配信時に `{ useWorker: true }` を指定した場合（またはクロスオリジンでもクラシック `<script>` 向け `washi.min.js` を使った場合）、ESM バンドルと `washi.min.js` のいずれも `solvers/highs-worker.js`・`solvers/pumpkin-worker.js` を Web Worker として起動し、`dist/` と `dist/solvers/` 配下の共有チャンクを相対パスで参照します（なおクロスオリジン ESM `dist/washi.js` での Web Worker 起動はブラウザ仕様で禁止されているため、クロスオリジン CDN ESM では既定の `useWorker: false` を使うか、`washi.min.js` を利用してください）。
 
-| バンドル | `dist/browser/` 配下の必要ファイル |
+| バンドル | `dist/` 配下の必要ファイル |
 | --- | --- |
-| **コア** | `washi.js` / `washi.min.js` |
-| **同梱 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js`、`solvers/highs-*.js` チャンク |
-| **同梱 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js`、`solvers/pumpkin-*.js` チャンク |
+| **コア** | `washi.js`、`core-*.js` / `washi.min.js` |
+| **同梱 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js`、`solvers/highs-*.js`、`core-*.js` |
+| **同梱 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js`、`solvers/pumpkin-*.js`、`core-*.js` |
 | **オプション GLPK** *(非同梱 peer)* | `solvers/glpk.js`（バンドラーまたは `<script type="importmap">` による `glpk.js` 解決が必要） |
 | **オプション Z3** *(非同梱 peer)* | `solvers/z3.js`（`z3-solver` と `registerZ3Solver()` による `z3-built.js`・`z3-built.wasm` の指定が必要） |
 
@@ -280,14 +280,14 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 
 **Claude.ai Artifacts**（編集画面および公開共有リンク）、**ChatGPT インライン可視化**、**Codex インライン可視化**などのホスト型 AI サンドボックスでは、CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()`（`connect-src 'none'`）がブロックされます。この環境では、デフォルトの HiGHS / Pumpkin ローダーが `.wasm` の取得に `fetch()` を使うため初期化に失敗します。
 
-この場合は、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `@ohtaman/washi/browser/solvers/highs-inline`、および `solvers/pumpkin-inline.js` / `@ohtaman/washi/browser/solvers/pumpkin-inline`）を最初の `solve()`・`check()`・`warmup*()` の**前に**読み込んでください。手動の base64 デコードや setter 呼び出しは不要です。各インラインパックには `import` / `export` が含まれないため、同一ファイルを ESM と通常の `<script>` タグの両方でそのまま利用でき、通常のバンドラーや Node.js 利用者のバンドルサイズも増えません：
+この場合は、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `@ohtaman/washi/solvers/highs-inline`、および `solvers/pumpkin-inline.js` / `@ohtaman/washi/solvers/pumpkin-inline`）を最初の `solve()`・`check()`・`warmup*()` の**前に**読み込んでください。手動の base64 デコードや setter 呼び出しは不要です。各インラインパックには `import` / `export` が含まれないため、同一ファイルを ESM と通常の `<script>` タグの両方でそのまま利用でき、通常のバンドラーや Node.js 利用者のバンドルサイズも増えません：
 
 ```html
 <!-- 方法 A（推奨）: ESM (<script type="module">) -->
 <script type="module">
-  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js";
-  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js";
+  import { Model, expr, maximize } from "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js";
+  import "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js";
 
   const m = new Model("CspFreeExample");
   const x = m.integer("x", { lb: 0 });
@@ -299,9 +299,9 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 </script>
 
 <!-- 方法 B: 通常の <script> タグ（動的注入されるサンドボックスでは方法 A を優先） -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js"></script>
 <script>
   (async () => {
     const { Model, expr, maximize } = Washi;

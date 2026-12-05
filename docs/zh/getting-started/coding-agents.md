@@ -137,15 +137,15 @@ npm install @ohtaman/washi
 
 ```text
 请使用 @ohtaman/washi 的 ESM（<script type="module">）与内联 WASM 包创建一个自包含单文件 HTML 优化应用，确保在托管 AI 沙箱中不发生任何 .wasm fetch() 请求：
-- 从 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js" 导入 Model、expr、maximize。
-- 在求解前通过副作用导入加载 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" 与 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js"。
+- 从 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js" 导入 Model、expr、maximize。
+- 在求解前通过副作用导入加载 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js" 与 "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js"。
 - 在 m.solve(...) 与 m.check(...) 中传入 { timeLimit: 5 }，并对所有可行解调用 m.verify() 校验。
 - 提供交互式输入控件、最优结果展示，并在不可行时通过 await m.check({ solver: "pumpkin" }) 诊断冲突原因。
 ```
 
 **各平台实测分享方式**：
 - **Claude.ai Artifacts**：编辑视图与 **Publish / Share** 公开链接均已实测通过（`*-inline.js`）；可直接分享发布链接或下载 `.html` 文件。
-- **Gemini Canvas**：默认调用线程执行与 `{ useWorker: true }` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
+- **Gemini Canvas**：默认调用线程 ESM（`dist/washi.js`）与经典 `dist/washi.min.js` 的 `{ useWorker: true }` 均已实测通过；可一键发布至 **Google Sites** 直接分享链接，或复制 HTML 代码。
 - **ChatGPT 与 Codex**：内联可视化均已实测通过（`*-inline.js`；优先采用 ESM `<script type="module">` 以避免动态注入冷加载竞态）；将生成的 `.html` 复制/保存后即可直接分发文件或部署到静态托管。
 - **Antigravity**：内置 HTML 工件预览的 CSP 缺少 `'wasm-unsafe-eval'`，无法在预览窗格中编译 WebAssembly；请通过本地服务器配合内置浏览器预览，或直接在 Chrome/Safari 中打开导出的 `.html` 文件。
 
@@ -155,7 +155,7 @@ npm install @ohtaman/washi
 
 ```text
 请将这个 @ohtaman/washi 优化模型打包为单个自包含的 .html 文件（内联 HTML、CSS 与 JavaScript），以便团队成员直接双击本地 .html 文件（file://）打开使用。
-- 从 https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js 加载 WaSHI（挂载于全局 window.Washi）。
+- 从 https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js 加载 WaSHI（挂载于全局 window.Washi）。
 - 提供 CSV / 文本输入框、“求解”按钮、最优分配结果表格，并在状态为 "Infeasible" 时调用 await m.check() 展示冲突规则。
 - 每次求得可行解后均调用 m.verify() 进行校验。
 ```

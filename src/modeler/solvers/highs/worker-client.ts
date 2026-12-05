@@ -2,6 +2,7 @@ import type { SolveOptions, SolveProgressEvent } from "../../types.js";
 import {
   assertBrowserWebWorkerAvailable,
   isBrowserWebWorkerAvailable,
+  wrapWorkerConstructionError,
 } from "../browser-worker.js";
 import { latchDefaultWasmSource, peekLatchedDefaultWasmSource } from "../embedded-wasm.js";
 import {
@@ -271,7 +272,7 @@ function getWorker(): Worker | null {
       workerInstance = createdWorker;
     } catch (err) {
       workerInstance = null;
-      throw err;
+      throw wrapWorkerConstructionError("HiGHS", err);
     }
   }
 

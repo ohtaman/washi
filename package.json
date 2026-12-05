@@ -3,77 +3,49 @@
   "version": "0.9.0",
   "description": "WaSHI: TypeScript & JavaScript algebraic modeler for Mathematical Optimization & Constraint Programming (LP, MILP, QP, CP, SMT) powered by WebAssembly (HiGHS, Pumpkin, Z3, GLPK)",
   "type": "module",
-  "main": "./dist/lib/washi.js",
-  "module": "./dist/lib/washi.js",
+  "main": "./dist/washi.js",
+  "module": "./dist/washi.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "import": "./dist/lib/washi.js",
-      "default": "./dist/lib/washi.js"
+      "node": "./dist/washi.node.js",
+      "default": "./dist/washi.js"
     },
+    "./washi.min.js": "./dist/washi.min.js",
     "./solvers/highs": {
       "types": "./dist/types/modeler/solvers/highs/index.d.ts",
-      "import": "./dist/lib/solvers/highs.js",
-      "default": "./dist/lib/solvers/highs.js"
+      "node": "./dist/solvers/highs.node.js",
+      "default": "./dist/solvers/highs.js"
     },
-    "./solvers/highs.wasm": "./dist/lib/solvers/highs.wasm",
+    "./solvers/highs.wasm": "./dist/solvers/highs.wasm",
+    "./solvers/highs-inline": {
+      "types": "./dist/types/modeler/solvers/inline-pack.d.ts",
+      "default": "./dist/solvers/highs-inline.js"
+    },
     "./solvers/pumpkin": {
       "types": "./dist/types/modeler/solvers/pumpkin/index.d.ts",
-      "import": "./dist/lib/solvers/pumpkin.js",
-      "default": "./dist/lib/solvers/pumpkin.js"
+      "node": "./dist/solvers/pumpkin.node.js",
+      "default": "./dist/solvers/pumpkin.js"
     },
-    "./solvers/pumpkin.wasm": "./dist/lib/solvers/pumpkin.wasm",
+    "./solvers/pumpkin.wasm": "./dist/solvers/pumpkin.wasm",
+    "./solvers/pumpkin-inline": {
+      "types": "./dist/types/modeler/solvers/inline-pack.d.ts",
+      "default": "./dist/solvers/pumpkin-inline.js"
+    },
     "./solvers/z3": {
       "types": "./dist/types/modeler/solvers/z3/index.d.ts",
-      "import": "./dist/lib/solvers/z3.js",
-      "default": "./dist/lib/solvers/z3.js"
+      "default": "./dist/solvers/z3.js"
     },
     "./solvers/glpk": {
       "types": "./dist/types/modeler/solvers/glpk/index.d.ts",
-      "import": "./dist/lib/solvers/glpk.js",
-      "default": "./dist/lib/solvers/glpk.js"
-    },
-    "./browser": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./dist/browser/washi.js",
-      "default": "./dist/browser/washi.js"
-    },
-    "./browser/washi.min.js": "./dist/browser/washi.min.js",
-    "./browser/solvers/highs": {
-      "types": "./dist/types/modeler/solvers/highs/index.d.ts",
-      "import": "./dist/browser/solvers/highs.js",
-      "default": "./dist/browser/solvers/highs.js"
-    },
-    "./browser/solvers/highs-inline": {
-      "types": "./dist/types/modeler/solvers/inline-pack.d.ts",
-      "import": "./dist/browser/solvers/highs-inline.js",
-      "default": "./dist/browser/solvers/highs-inline.js"
-    },
-    "./browser/solvers/pumpkin": {
-      "types": "./dist/types/modeler/solvers/pumpkin/index.d.ts",
-      "import": "./dist/browser/solvers/pumpkin.js",
-      "default": "./dist/browser/solvers/pumpkin.js"
-    },
-    "./browser/solvers/pumpkin-inline": {
-      "types": "./dist/types/modeler/solvers/inline-pack.d.ts",
-      "import": "./dist/browser/solvers/pumpkin-inline.js",
-      "default": "./dist/browser/solvers/pumpkin-inline.js"
-    },
-    "./browser/solvers/z3": {
-      "types": "./dist/types/modeler/solvers/z3/index.d.ts",
-      "import": "./dist/browser/solvers/z3.js",
-      "default": "./dist/browser/solvers/z3.js"
-    },
-    "./browser/solvers/glpk": {
-      "types": "./dist/types/modeler/solvers/glpk/index.d.ts",
-      "import": "./dist/browser/solvers/glpk.js",
-      "default": "./dist/browser/solvers/glpk.js"
+      "node": "./dist/solvers/glpk.node.js",
+      "default": "./dist/solvers/glpk.js"
     }
   },
   "files": [
-    "dist/lib",
-    "dist/browser",
+    "dist/*.js",
+    "dist/solvers",
     "dist/types",
     "docs/getting-started/ai-agents.md",
     "docs/getting-started",
@@ -96,9 +68,9 @@
     "build:pumpkin-wasm": "bash scripts/build-pumpkin-wasm.sh",
     "build:demo": "vite build",
     "build:types": "node -e \"import('node:fs').then(fs => fs.rmSync('dist/types', { recursive: true, force: true }))\" && tsc -p tsconfig.lib.json",
-    "build:lib": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && node scripts/build-library.mjs",
+    "build:dist": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && node scripts/build-dist.mjs",
     "build:llms": "node scripts/generate-llms.mjs",
-    "build": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:lib && npm run build:browser && npm run build:demo",
+    "build": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:dist && npm run build:demo",
     "build:site": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && node scripts/build-site.mjs",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs && node scripts/generate-llms.mjs",
@@ -106,9 +78,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "RUN_E2E=1 vitest run test/e2e.test.ts",
-    "prepublishOnly": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:lib && npm run build:browser && npm run build:llms",
-    "build:browser": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && node scripts/build-browser.mjs",
-    "test:distribution": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:lib && npm run build:browser && npm run build:llms && node --experimental-vm-modules scripts/check-distribution.mjs",
+    "prepublishOnly": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:dist && npm run build:llms",
+    "test:distribution": "node scripts/ensure-highs-wasm.mjs && node scripts/ensure-pumpkin-wasm.mjs && npm run build:types && npm run build:dist && npm run build:llms && node --experimental-vm-modules scripts/check-distribution.mjs",
     "test:demo": "BASE_URL=/ npm run build:demo && node scripts/check-demo-browser.mjs",
     "test:site": "npm run build:site && REQUIRE_SITE_DIST=1 vitest run test/site-seo.test.ts",
     "bench": "node scripts/run-benchmarks.mjs"
@@ -186,6 +157,6 @@
     "webpack": "^5.111.1",
     "z3-solver": "^5.2.0"
   },
-  "jsdelivr": "./dist/browser/washi.min.js",
-  "unpkg": "./dist/browser/washi.min.js"
+  "jsdelivr": "./dist/washi.min.js",
+  "unpkg": "./dist/washi.min.js"
 }

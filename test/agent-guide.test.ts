@@ -848,7 +848,7 @@ describe("Portable Agent Skill (skills/washi/SKILL.md)", () => {
       expect(text).toContain("/ohtaman/washi");
       expect(text).toContain('solver: "pumpkin"');
       expect(text).not.toContain("@ohtaman/washi/solvers/pumpkin");
-      expect(text).toContain("https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js");
+      expect(text).toContain("https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js");
       expect(text).toContain("highs-inline.js");
       expect(text).toContain("pumpkin-inline.js");
       expect(text).toContain("references/single-html.md");

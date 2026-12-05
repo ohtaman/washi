@@ -137,15 +137,15 @@ CLI スクリプトでの定式化と検証が完了したら—あるいは AI 
 
 ```text
 @ohtaman/washi を ESM（<script type="module">）とインライン WASM パックで読み込み、ホスト型 AI サンドボックス内で .wasm の fetch() を一切行わずに動く単一 HTML の最適化アプリを作成してください。
-- "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.js" から Model, expr, maximize を import する。
-- 求解前に副作用インポート "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/highs-inline.js" と "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/pumpkin-inline.js" を読み込む。
+- "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js" から Model, expr, maximize を import する。
+- 求解前に副作用インポート "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/highs-inline.js" と "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/solvers/pumpkin-inline.js" を読み込む。
 - m.solve(...) と m.check(...) には { timeLimit: 5 } を渡し、実行可能解は必ず m.verify() で検証する。
 - スライダー・入力欄・最適結果表示、および実行不能時に await m.check({ solver: "pumpkin" }) で矛盾原因を表示する UI を付ける。
 ```
 
 **環境別の共有手順（実機確認済み）**:
 - **Claude.ai Artifacts**: 編集画面と **Publish / Share** 公開リンクの両方で動作確認済み（`*-inline.js`）。公開 URL をそのまま共有するか、`.html` をダウンロードして配布します。
-- **Gemini Canvas**: 既定のメインスレッド実行と `{ useWorker: true }` の両方で動作確認済み。ワンクリックで **Google Sites** に登録して公開 URL をそのまま共有するか、HTML コードをコピーして配布します。
+- **Gemini Canvas**: 既定のメインスレッド ESM 実行（`dist/washi.js`）と、クラシック `dist/washi.min.js` での `{ useWorker: true }` 実行の両方で動作確認済み。ワンクリックで **Google Sites** に登録して公開 URL をそのまま共有するか、HTML コードをコピーして配布します。
 - **ChatGPT・Codex**: インライン可視化で動作確認済み（`*-inline.js`。動的注入時の競合を避けるため通常 `<script>` より ESM `<script type="module">` を推奨）。生成された `.html` を保存・コピーしてファイル配布または静的ホスティングへ公開します。
 - **Antigravity**: 内蔵の HTML アーティファクトプレビューは CSP に `'wasm-unsafe-eval'` がなく WebAssembly をコンパイルできません。ローカルサーバー＋内蔵ブラウザで確認するか、書き出した `.html` を Chrome / Safari で開いて共有します。
 
@@ -155,7 +155,7 @@ CLI スクリプトでの定式化と検証が完了したら—あるいは AI 
 
 ```text
 この @ohtaman/washi の最適化モデルを、HTML・CSS・JavaScript を 1 ファイルにまとめたスタンドアロンの .html ツールにして、チームメンバーがローカルの .html ファイルをダブルクリックする（file://）だけで開けるようにしてください。
-- WaSHI は https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js（グローバル変数 window.Washi）から読み込むこと。
+- WaSHI は https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js（グローバル変数 window.Washi）から読み込むこと。
 - CSV / テキスト入力欄、「最適化を実行」ボタン、結果テーブル、およびステータスが "Infeasible" の場合に await m.check() で矛盾ルールを特定して表示する診断欄を用意すること。
 - 解が得られた場合は必ず m.verify() で検証すること。
 ```

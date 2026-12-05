@@ -198,7 +198,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ## 🌐 ブラウザ & Web Worker での利用方法
 
 - **バンドラー (Vite / webpack 5)**: `import { Model } from "@ohtaman/washi"` でそのまま動作します。ブラウザと Node.js の双方で、**HiGHS** と **Pumpkin** は標準で呼び出し元スレッド上（`useWorker: false`）で実行されるため、`file://`・厳格な CSP・サンドボックス化された iframe でも設定不要で動作します。長時間の求解をブラウザのバックグラウンドへ逃がしたい場合は明示的に `{ useWorker: true }` を指定してください。
-- **単体 ESM / script タグ / CDN**: `dist/browser/` 一式（`solvers/highs.wasm`、`solvers/pumpkin.wasm` や Worker を含む）を配信するか、CDN の URL を指定して読み込みます。`washi.js` と `washi.min.js` のどちらも HiGHS と Pumpkin の両方を内蔵しています。
+- **単体 ESM / script タグ / CDN**: `dist/` 一式（`washi.js`、`core-*.js`、`washi.min.js`、`solvers/`）を配信するか、CDN の URL を指定して読み込みます。`washi.js` と `washi.min.js` のどちらも HiGHS と Pumpkin の両方を内蔵しています。
 
 ```html
 <!-- ブラウザ ESM（HiGHS・Pumpkin の両方を利用可能） -->
@@ -212,7 +212,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 </script>
 
 <!-- script タグ / CodePen (グローバル Washi を公開、HiGHS・Pumpkin 同梱) -->
-<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.min.js"></script>
 ```
 
 > [!TIP]
