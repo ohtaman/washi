@@ -316,4 +316,25 @@ describe("HiGHS worker failures", () => {
     await expect(first).resolves.toMatchObject({ result: { Status: "Interrupted" } });
     await expect(queued).rejects.toThrow("Recreation failed");
   });
+
+  it("recognizes browser WorkerGlobalScope in isBrowserWebWorkerAvailable() while returning false in Node.js", async () => {
+    const { isBrowserWebWorkerAvailable } = await import(
+      "../src/modeler/solvers/browser-worker.js"
+    );
+    const origProto = Object.getPrototypeOf(globalThis);
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("Worker", undefined);
+    expect(isBrowserWebWorkerAvailable()).toBe(false);
+
+    const FakeWorkerGlobalScope = function () {};
+    vi.stubGlobal("WorkerGlobalScope", FakeWorkerGlobalScope);
+    vi.stubGlobal("Worker", FakeWorker);
+    Object.setPrototypeOf(globalThis, FakeWorkerGlobalScope.prototype);
+    try {
+      expect(isBrowserWebWorkerAvailable()).toBe(true);
+    } finally {
+      Object.setPrototypeOf(globalThis, origProto);
+      vi.unstubAllGlobals();
+    }
+  });
 });

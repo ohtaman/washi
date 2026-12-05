@@ -1,7 +1,11 @@
 import { EXAMPLES, type ExampleModel, type PresetGroup } from "../presets/index.js";
-import { executeModelCode } from "./runner.js";
+import {
+  createPlaygroundModelSnapshot,
+  executeModelCode,
+  type ExecutionResult,
+  type PlaygroundModelSnapshot,
+} from "./runner.js";
 import { DOCS_HTML, getDocsHtml } from "./docs.js";
-import type { Model } from "../../../../src/modeler/model.js";
 import { setDefaultSolver } from "../../../../src/modeler/solvers/registry.js";
 import { registerZ3Solver } from "../../../../src/modeler/solvers/z3.js";
 import { registerGLPKSolver } from "../../../../src/modeler/solvers/glpk.js";
@@ -98,7 +102,12 @@ export function detectSolverInCode(code: string): PlaygroundSolver | null {
   return generalMatch ? (generalMatch[1].toLowerCase() as PlaygroundSolver) : null;
 }
 
-export function initApp() {
+export interface PlaygroundAppDeps {
+  executeCode?: (code: string) => Promise<ExecutionResult>;
+}
+
+export function initApp(deps: PlaygroundAppDeps = {}) {
+  const runCode = deps.executeCode ?? executeModelCode;
   initTheme();
   registerZ3Solver();
   registerGLPKSolver();
@@ -139,7 +148,7 @@ export function initApp() {
     docsContainer.innerHTML = getDocsHtml(getLocale());
   }
 
-  let currentModel: Model | null = null;
+  let currentModel: PlaygroundModelSnapshot | null = null;
 
   function populatePresetOptions(locale: Locale) {
     const selectedValue = presetSelect.value;
@@ -380,7 +389,7 @@ export function initApp() {
     if (unsatCoreBox) unsatCoreBox.style.display = "none";
 
     try {
-      const result = await executeModelCode(codeTextarea.value);
+      const result = await runCode(codeTextarea.value);
 
       if (!result.success) {
         currentModel = null;
@@ -399,7 +408,9 @@ export function initApp() {
         return;
       }
 
-      currentModel = result.model || null;
+      currentModel =
+        result.modelSnapshot ??
+        (result.model ? createPlaygroundModelSnapshot(result.model) : null);
 
       // Update metrics
       const status = currentModel ? currentModel.status : "--";
@@ -418,7 +429,7 @@ export function initApp() {
         ? `${(result.runTime * 1000).toFixed(1)} ms`
         : "--";
       metricVars.textContent = currentModel
-        ? String(currentModel.variables.size)
+        ? String(currentModel.variables.length)
         : "--";
 
       // Render Conflicts / Unsat Core if conflicting constraints detected
@@ -459,11 +470,10 @@ export function initApp() {
 
       // Render LP String
       if (currentModel) {
-        try {
-          lpOutput.textContent = currentModel.toLpString();
-        } catch (err) {
-          lpOutput.textContent = `// CPLEX LP export unavailable: ${err instanceof Error ? err.message : String(err)}`;
-        }
+        lpOutput.textContent =
+          currentModel.lpString !== null
+            ? currentModel.lpString
+            : `// CPLEX LP export unavailable: ${currentModel.lpError ?? "Unavailable"}`;
       } else {
         lpOutput.textContent = "// No Model was created.";
       }
@@ -503,13 +513,13 @@ export function initApp() {
     }
 
     const onlyNonZero = filterNonZero.checked;
-    let vars = [...currentModel.variables.values()];
+    let vars = [...currentModel.variables];
 
     if (onlyNonZero) {
       vars = vars.filter((v) =>
         v.type === "Boolean"
-          ? currentModel!.values.get(v.name) === true
-          : Math.abs(v.value ?? 0) > 1e-6
+          ? v.value === true
+          : Math.abs((typeof v.value === "number" ? v.value : 0) ?? 0) > 1e-6
       );
     }
 
@@ -525,7 +535,7 @@ export function initApp() {
     let rowsHtml = displayVars
       .map((v) => {
         if (v.type === "Boolean") {
-          const val = currentModel!.values.get(v.name);
+          const val = v.value === true;
           return `
           <tr>
             <td><strong>${v.name}</strong></td>
@@ -585,8 +595,10 @@ export function initApp() {
     }
 
     // Default clean Decision Variables Summary cards
-    const vars = [...currentModel.variables.values()].filter((v) => v.type !== "Boolean");
-    const nonZeroVars = vars.filter((v) => (v.value ?? 0) > 1e-5);
+    const vars = currentModel.variables.filter((v) => v.type !== "Boolean");
+    const nonZeroVars = vars.filter(
+      (v) => (typeof v.value === "number" ? v.value : 0) > 1e-5
+    );
 
     if (nonZeroVars.length === 0) {
       visualizerContainer.innerHTML = `<p style="color: var(--text-sumi-muted); font-size: 0.85rem;">All variables evaluated to 0.</p>`;
@@ -594,7 +606,10 @@ export function initApp() {
     }
 
     // Determine if variables look like proportions (sum close to 1) or counts
-    const totalVal = nonZeroVars.reduce((sum, v) => sum + (v.value || 0), 0);
+    const totalVal = nonZeroVars.reduce(
+      (sum, v) => sum + (typeof v.value === "number" ? v.value : 0),
+      0
+    );
     const isProportion = Math.abs(totalVal - 1.0) < 1e-3;
 
     const colors = ["#C23B22", "#1E3A5F", "#237A4B", "#B45309", "#582F6E", "#0F766E"];
@@ -602,7 +617,7 @@ export function initApp() {
     const cardsHtml = nonZeroVars
       .slice(0, 12)
       .map((v, i) => {
-        const val = v.value || 0;
+        const val = typeof v.value === "number" ? v.value : 0;
         const color = colors[i % colors.length];
         const valStr = isProportion
           ? `${(val * 100).toFixed(1)}%`
@@ -644,13 +659,15 @@ export function initApp() {
   runBtn.addEventListener("click", runOptimization);
 
   genLpBtn.addEventListener("click", async () => {
-    const result = await executeModelCode(codeTextarea.value);
-    if (result.model) {
-      try {
-        lpOutput.textContent = result.model.toLpString();
-      } catch (err) {
-        lpOutput.textContent = `// CPLEX LP export unavailable: ${err instanceof Error ? err.message : String(err)}`;
-      }
+    const result = await runCode(codeTextarea.value);
+    const snapshot =
+      result.modelSnapshot ??
+      (result.model ? createPlaygroundModelSnapshot(result.model) : null);
+    if (snapshot) {
+      lpOutput.textContent =
+        snapshot.lpString !== null
+          ? snapshot.lpString
+          : `// CPLEX LP export unavailable: ${snapshot.lpError ?? "Unavailable"}`;
       showTab("tab-lp");
     } else {
       alert("Please ensure the code creates a Model.");

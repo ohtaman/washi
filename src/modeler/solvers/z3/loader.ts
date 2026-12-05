@@ -173,23 +173,41 @@ export function isZ3Loaded(): boolean {
  * Validate browser environment prerequisites for multithreaded Z3 WASM.
  */
 export function validateZ3BrowserEnvironment(): void {
-  if (typeof window === "undefined") {
+  const browserScope: {
+    location?: { hostname?: string; protocol?: string };
+    isSecureContext?: boolean;
+    crossOriginIsolated?: boolean;
+  } | null =
+    typeof window !== "undefined"
+      ? window
+      : typeof globalThis !== "undefined" &&
+          typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === "function" &&
+          globalThis instanceof
+            (globalThis as unknown as { WorkerGlobalScope: new (...args: unknown[]) => unknown })
+              .WorkerGlobalScope
+        ? (globalThis as unknown as {
+            location?: { hostname?: string; protocol?: string };
+            isSecureContext?: boolean;
+            crossOriginIsolated?: boolean;
+          })
+        : null;
+
+  if (!browserScope) {
     return;
   }
 
+  const hostname = browserScope.location?.hostname ?? "";
   const isLocalhost =
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1" ||
-    window.location.hostname === "[::1]";
+    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
-  if (!window.isSecureContext && !isLocalhost) {
+  if (!browserScope.isSecureContext && !isLocalhost) {
     throw new Error(
-      `[WaSHI] Z3 solver requires a Secure Context (HTTPS or localhost). Current protocol: "${window.location.protocol}".`
+      `[WaSHI] Z3 solver requires a Secure Context (HTTPS or localhost). Current protocol: "${browserScope.location?.protocol ?? "unknown"}".`
     );
   }
 
   const hasSharedArrayBuffer = typeof SharedArrayBuffer !== "undefined";
-  const isCrossOriginIsolated = (window as any).crossOriginIsolated === true;
+  const isCrossOriginIsolated = browserScope.crossOriginIsolated === true;
 
   if (!hasSharedArrayBuffer || !isCrossOriginIsolated) {
     throw new Error(
@@ -351,7 +369,24 @@ export async function ensureInitZ3Loaded(jsUrl: string): Promise<any> {
       document.head.appendChild(script);
     });
   } else if (typeof (globalThis as any).importScripts === "function") {
-    (globalThis as any).importScripts(jsUrl);
+    try {
+      (globalThis as any).importScripts(jsUrl);
+    } catch (err) {
+      // Module Web Workers expose `importScripts` on WorkerGlobalScope, but calling it throws
+      // `TypeError: Module scripts don't support importScripts()`. Fetch & indirect-eval instead.
+      if (err instanceof TypeError && /importScripts/i.test(err.message)) {
+        const res = await fetch(jsUrl);
+        if (!res.ok) {
+          throw new Error(
+            `[WaSHI] Failed to load Z3 runtime script from "${jsUrl}": HTTP ${res.status} ${res.statusText}`
+          );
+        }
+        const scriptText = await res.text();
+        (0, eval)(scriptText);
+      } else {
+        throw err;
+      }
+    }
   } else {
     throw new Error("[WaSHI] Cannot load z3-built.js in this environment: neither document nor importScripts is available.");
   }
@@ -434,8 +469,15 @@ export async function loadZ3(options: { z3JsUrl?: string; z3WasmUrl?: string; [k
 
     // Cross-origin worker bootstrap support
     let mainScriptUrlOrBlob = jsUrl;
-    if (typeof window !== "undefined" && new URL(jsUrl).origin !== window.location.origin) {
-      const bootstrapBlob = new Blob([`importScripts(${JSON.stringify(jsUrl)});`], {
+    const currentOrigin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : typeof self !== "undefined" && self.location?.origin
+          ? self.location.origin
+          : null;
+    if (currentOrigin && new URL(jsUrl, currentOrigin).origin !== currentOrigin) {
+      const resolvedJsUrl = new URL(jsUrl, currentOrigin).href;
+      const bootstrapBlob = new Blob([`importScripts(${JSON.stringify(resolvedJsUrl)});`], {
         type: "application/javascript",
       });
       mainScriptUrlOrBlob = URL.createObjectURL(bootstrapBlob);

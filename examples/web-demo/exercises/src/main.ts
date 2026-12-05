@@ -8,6 +8,7 @@ import { applySolverStatusToVerdict } from "./problems/judge-helpers.js";
 import { CHAPTERS, PROBLEMS, getProblemById } from "./problems/registry.js";
 import { runHighspyExerciseCode, type PyodideRunPhase } from "./runner/pyodide-runner.js";
 import { runWashiExerciseCode } from "./runner/washi-runner.js";
+import { runWashiExerciseInWorker } from "./runner/washi-worker-client.js";
 import {
   clearAllSolved,
   clearDraft,
@@ -1344,5 +1345,5 @@ export class ExercisesApp {
 
 const mount = typeof document !== "undefined" ? document.getElementById("app") : null;
 if (mount) {
-  new ExercisesApp(mount);
+  new ExercisesApp(mount, { runWashi: runWashiExerciseInWorker });
 }

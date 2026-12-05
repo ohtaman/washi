@@ -1,8 +1,14 @@
 import "./style.css";
 import { initApp } from "./ui/app.js";
+import {
+  executeModelCodeInWorker,
+  type PlaygroundAssetUrls,
+} from "./ui/playground-worker-client.js";
 import { setHighsWasmUrl } from "../../../src/modeler/solvers/highs/loader.js";
 import { setPumpkinWasmUrl } from "../../../src/modeler/solvers/pumpkin/loader.js";
 import { setZ3Assets } from "../../../src/modeler/solvers/z3/loader.js";
+
+let assetUrls: PlaygroundAssetUrls | null = null;
 
 // Ensure WASM and solver assets are loaded from the correct base URL (local dev, preview, or GitHub Pages /washi/)
 if (typeof window !== "undefined") {
@@ -33,15 +39,24 @@ if (typeof window !== "undefined") {
       z3WasmUrl = new URL("../solvers/z3-built.wasm", window.location.href).href;
     }
   }
+  assetUrls = {
+    highsWasmUrl: wasmUrl,
+    pumpkinWasmUrl,
+    z3JsUrl,
+    z3WasmUrl,
+  };
   setHighsWasmUrl(wasmUrl);
   setPumpkinWasmUrl(pumpkinWasmUrl);
   setZ3Assets({ jsUrl: z3JsUrl, wasmUrl: z3WasmUrl });
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => {
-    initApp();
+const startPlayground = () =>
+  initApp({
+    executeCode: (code) => executeModelCodeInWorker(code, assetUrls),
   });
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startPlayground);
 } else {
-  initApp();
+  startPlayground();
 }

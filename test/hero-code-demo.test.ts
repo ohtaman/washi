@@ -847,8 +847,10 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         "./heroExamples": HeroExamples,
         "./heroExamples.data": { data: mockHighlighted },
         "../utils/runSnippet": {
-          runWashiSnippet: runSnippetMock,
           formatSnippetStatus,
+        },
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: runSnippetMock,
         },
         "../locales/index": LocalesModule,
       }
@@ -1008,6 +1010,9 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
           },
         },
         "../utils/runSnippet": RunSnippetModule,
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: RunSnippetModule.runWashiSnippet,
+        },
         "../locales/index": LocalesModule,
       }
     );
@@ -1040,8 +1045,10 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         vue: Vue,
         vitepress: { useData: () => ({ lang: ref("en-US") }) },
         "../utils/runSnippet": {
-          runWashiSnippet: runSnippetMock,
           formatSnippetStatus,
+        },
+        "../utils/snippet-worker-client": {
+          runWashiSnippetInWorker: runSnippetMock,
         },
         "../locales/index": LocalesModule,
       }

@@ -11,6 +11,7 @@ export type SnippetRunPhase = "loading" | "running";
 
 export interface SnippetRunOptions {
   onPhase?: (phase: SnippetRunPhase) => void;
+  assetOrigin?: string;
 }
 
 export interface SnippetRunResult {
@@ -300,10 +301,17 @@ export async function runWashiSnippet(
           cachedZ3Mod ?? (cachedZ3Mod = await import("../../../../src/modeler/solvers/z3/index.ts"));
         if (!z3Mod.isZ3Loaded()) {
           const hasExplicitZ3Urls = Boolean(solveOptions.z3JsUrl || solveOptions.z3WasmUrl);
-          if (typeof window !== "undefined" && !z3AssetsConfigured && !hasExplicitZ3Urls) {
+          const browserOrigin =
+            options.assetOrigin ??
+            (typeof window !== "undefined"
+              ? window.location.origin
+              : typeof self !== "undefined" && self.location?.origin && self.location.origin !== "null"
+                ? self.location.origin
+                : null);
+          if (browserOrigin && !z3AssetsConfigured && !hasExplicitZ3Urls) {
             z3Mod.setZ3Assets({
-              jsUrl: new URL("/solvers/z3-built.js", window.location.origin).href,
-              wasmUrl: new URL("/solvers/z3-built.wasm", window.location.origin).href,
+              jsUrl: new URL("/solvers/z3-built.js", browserOrigin).href,
+              wasmUrl: new URL("/solvers/z3-built.wasm", browserOrigin).href,
             });
             z3AssetsConfigured = true;
           }

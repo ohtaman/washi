@@ -534,6 +534,27 @@ export async function runBrowserVerification() {
     await theoryPage.close();
     console.log("   Theory Articles Honshu desktop and simplified mobile styles verified!");
 
+    // 12. Test Optimization N Exercises (/exercises/) WaSHI Worker Isolation (HiGHS & Z3)
+    console.log("12. Testing /exercises/ WaSHI Web Worker execution across HiGHS (001) and Z3 (041)...");
+    const exPage = await context.newPage();
+    const exErrors = [];
+    exPage.on("pageerror", (err) => exErrors.push(String(err)));
+    exPage.on("console", (msg) => {
+      if (msg.type() === "error") exErrors.push(msg.text());
+    });
+
+    for (const probId of ["001", "041"]) {
+      await exPage.goto(`http://localhost:${port}/exercises/?id=${probId}`, { waitUntil: "networkidle" });
+      await exPage.waitForSelector('button[data-action="solution"][data-runtime="washi"]', { timeout: 10_000 });
+      await exPage.click('button[data-action="solution"][data-runtime="washi"]');
+      await exPage.click('button[data-action="solution"][data-runtime="washi"]');
+      await exPage.click('button[data-action="run"][data-runtime="washi"]');
+      await exPage.waitForSelector("#judge-results .is-ac", { timeout: 30_000 });
+    }
+    assert.deepEqual(exErrors, [], `Unexpected console/page errors on /exercises/: ${exErrors.join("; ")}`);
+    await exPage.close();
+    console.log("   /exercises/ WaSHI HiGHS (001) and Z3 (041) executed and passed AC cleanly inside dedicated Web Worker!");
+
     console.log("\nAll browser verification checks PASSED successfully!");
   } finally {
     await browser.close();
