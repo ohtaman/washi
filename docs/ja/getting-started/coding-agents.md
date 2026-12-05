@@ -129,7 +129,20 @@ sum(w) == 1.0 とリージョン 0・1 の合計上限のもとで二乗誤差�
 
 ## 4. アプリ化・配布用プロンプト（単一 HTML・共有・デスクトップ・モバイル）
 
-CLI スクリプトでの定式化と検証が完了したら—あるいは AI の HTML プレビュー上で直接—同じモデルを単一 HTML プレビュー、完全オフライン `.html`、またはデスクトップ・モバイルアプリへ展開できます。
+CLI スクリプトでの定式化と検証が完了したら—あるいは AI の HTML プレビュー上で直接—同じモデルを単一 HTML プレビュー、オンライン前提の軽量 `.html` ファイル、完全オフライン `.html`、またはデスクトップ・モバイルアプリへ展開できます。
+
+### ファイル名を指定せずに意図だけで伝える
+
+WaSHI の Agent Skill（`npx skills add ohtaman/washi`）や Web 検索を使える環境では、**ファイル名やローダー名（`dist/washi.js`・`dist/washi.min.js`・`*-inline.js`・`single-html.md`）を覚えて指定する必要はありません**。「どこで・どのネットワーク前提で動かしたいか」だけを伝えれば十分です：
+
+| 作りたいもの | 自然な伝え方の例 | AI が選ぶ構成 |
+| --- | --- | --- |
+| **通常のプロジェクト**（Node.js / Vite / Next.js） | 「Node.js / Vite で `@ohtaman/washi` を使って作って」 | `npm install @ohtaman/washi` ＋通常の `import { ... } from "@ohtaman/washi"` |
+| **ビルド不要・サーバー不要の軽い HTML** *（オンライン前提）* | 「ビルドやローカルサーバー不要で、`file://` でそのまま開ける軽量な単一 `.html` にして（オンライン前提で OK）」 | CDN の `dist/washi.js`（ESM）または `dist/washi.min.js`（IIFE）。ビルド手順も `*-inline.js` も不要 |
+| **ネット接続ゼロのオフライン HTML** *（機内モード・閉域環境）* | 「インターネット接続なし（機内モード）でもダブルクリック（`file://`）で動く 1 ファイル完結の HTML にして」 | `references/single-html.md` に沿ったビルド（WaSHI と gzip 圧縮 WASM を HTML 内へ埋め込み） |
+| **Web チャット上のプレビュー** *（Claude / ChatGPT / Gemini）* | 「`@ohtaman/washi` でこのモデルの対話的な可視化を作って」 | 各サンドボックスの CSP に合わせた CDN インポート（`fetch()` が禁止される環境では `*-inline.js` を併用） |
+
+以下の詳細プロンプト集は、出力形式を厳密に固定したい場合や、WaSHI のスキル／ドキュメントを読み込まずに指示したい場合のテンプレートとして使ってください。
 
 ### ホスト型 AI プレビュー＆即時 URL 共有（`*-inline.js`＋ESM）
 
@@ -168,7 +181,7 @@ skills/washi/references/single-html.md（または node_modules/@ohtaman/washi/s
 - ヘッドレス Chromium で dist/index.html を file:// から開き、外部 HTTP リクエスト 0 件・コンソールエラー 0 件で求解できることを確認すること。
 ```
 
-**`file://` 運用の要点**: HTTPS CDN から読み込む `washi.min.js` は `file://` でもそのまま動作します。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。通常の `http(s):` アプリで重い最適化による UI フリーズを避けたい場合は `{ useWorker: true }` を指定してください。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
+**`file://` 運用の要点**: HTTPS CDN から読み込む `washi.min.js` や `dist/washi.js` は、`*-inline.js` なしでも `file://` でそのまま動作します。ローカル `.wasm` のセルフホストには `http://` または `https://` が必要で、ブラウザ上の Z3 には Cross-Origin Isolation が必要です。通常の `http(s):` アプリで重い最適化による UI フリーズを避けたい場合は `{ useWorker: true }` を指定してください。詳細は [ランタイム環境とデプロイ構成](./runtimes.md) と [Cross-Origin Isolation 設定](./cross-origin.md) を参照してください。
 
 ### オフラインのデスクトップ・モバイルアプリ（Vite + Tauri / Capacitor / PWA）
 
