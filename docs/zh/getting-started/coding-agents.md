@@ -129,7 +129,20 @@ npm install @ohtaman/washi
 
 ## 4. 应用打包与分发提示词（单文件 HTML、链接分享、桌面端与移动端）
 
-命令行脚本验证通过后，或直接在 AI HTML 预览界面中，您可以将同一模型打包为在线单文件预览、零网络离线 `.html` 文件或桌面端/移动端应用。
+命令行脚本验证通过后，或直接在 AI HTML 预览界面中，您可以将同一模型打包为在线单文件预览、轻量在线 `.html` 文件、零网络离线 `.html` 文件或桌面端/移动端应用。
+
+### 无需指定文件名，按运行方式说明需求即可
+
+只要编程助手已加载 WaSHI Agent Skill（`npx skills add ohtaman/washi`）或具备联网检索能力，您就**不需要记住或写出具体的文件名或加载器名称**（如 `dist/washi.js`、`dist/washi.min.js`、`*-inline.js`、`single-html.md`），只需说明目标运行环境与联网条件：
+
+| 目标场景 | 自然语言描述示例 | 助手会自动选择的方案 |
+| --- | --- | --- |
+| **常规应用项目**（Node.js / Vite / Next.js） | “在 Node.js / Vite 项目中使用 `@ohtaman/washi` 实现这个优化应用。” | `npm install @ohtaman/washi` ＋标准的 `import { ... } from "@ohtaman/washi"`。 |
+| **免构建、免服务器的轻量 HTML** *（允许联网）* | “生成一个无需构建、无需本地服务器、允许联网且双击（`file://`）即可打开的轻量单文件 `.html`。” | 直接加载 CDN 上的 `dist/washi.js`（ESM）或 `dist/washi.min.js`（IIFE），无需构建脚本，也无需 `*-inline.js`。 |
+| **零网络完全离线 HTML** *（飞行模式 / 隔离内网）* | “构建一个完全离线（无网络也能双击 `file://` 运行）的自包含单文件 `.html`。” | 按 `references/single-html.md` 执行构建，将 WaSHI 与 gzip 压缩后的 WASM 内嵌进单文件 HTML。 |
+| **Web 对话窗口预览** *（Claude / ChatGPT / Gemini）* | “用 `@ohtaman/washi` 为这个模型做一个交互式可视化页面。” | 根据沙箱的 CSP 自动选择对应的 CDN 导入方式（在拦截 `fetch()` 的环境中自动搭配 `*-inline.js`）。 |
+
+下方的详细提示词模板适用于需要严格固定输出形式，或未预先加载 WaSHI Skill 与文档的场景。
 
 ### 托管 AI 预览与即时链接分享（`*-inline.js` + ESM）
 
@@ -168,7 +181,7 @@ npm install @ohtaman/washi
 - 在无头 Chromium 中通过 file:// 打开 dist/index.html，确认零外部 HTTP 请求且零控制台报错。
 ```
 
-**`file://` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 可在 `file://` 下直接运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；在常规 `http(s):` 应用中若需在后台执行耗时求解以免阻塞界面，可传入 `{ useWorker: true }`。详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
+**`file://` 运行要点**：从 HTTPS CDN 加载 `washi.min.js` 或 `dist/washi.js` 时，无需 `*-inline.js` 即可在 `file://` 下直接运行。自托管本地 `.wasm` 需要 `http://` 或 `https://`，而在浏览器中使用 Z3 还需跨源隔离；在常规 `http(s):` 应用中若需在后台执行耗时求解以免阻塞界面，可传入 `{ useWorker: true }`。详见[运行时环境与部署配置](./runtimes.md)与[跨源隔离配置](./cross-origin.md)。
 
 ### 离线桌面端与移动端应用（Vite + Tauri / Capacitor / PWA）
 

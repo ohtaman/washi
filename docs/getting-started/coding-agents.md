@@ -129,7 +129,20 @@ Include a sample test case with contradictory named rules, print res.status and 
 
 ## 4. Packaging & Deployment Prompts (Single-File HTML, Sharing, Desktop & Mobile)
 
-Once a CLI script produces verified results—or directly inside an AI HTML preview—you can package the model as a hosted single-file preview, a zero-network offline `.html` file, or a desktop/mobile app.
+Once a CLI script produces verified results—or directly inside an AI HTML preview—you can package the model as a hosted single-file preview, a lightweight online `.html` file, a zero-network offline `.html` file, or a desktop/mobile app.
+
+### Describing Your Target Without Naming Files
+
+When your agent already has the WaSHI Agent Skill (`npx skills add ohtaman/washi`) or web access, you do **not** need to memorize or specify filenames or loaders (`dist/washi.js`, `dist/washi.min.js`, `*-inline.js`, `single-html.md`). Just state **where and under what network/runtime conditions** the code should run:
+
+| What you want | How to ask naturally | What the agent selects |
+| --- | --- | --- |
+| **Standard project** (Node.js / Vite / Next.js) | *"Build this optimization app in Node.js / Vite with `@ohtaman/washi`."* | `npm install @ohtaman/washi` + standard `import { ... } from "@ohtaman/washi"`. |
+| **Lightweight HTML, no build or server** *(online OK)* | *"Create a lightweight single-file `.html` with no build step or local server that opens directly via `file://` (online OK)."* | CDN `dist/washi.js` (ESM) or `dist/washi.min.js` (IIFE)—no build step and no `*-inline.js` required. |
+| **Zero-network offline HTML** *(air-gapped / airplane mode)* | *"Make a completely offline single-file `.html` that works by double-clicking (`file://`) with zero internet access."* | Single-file Vite build (`references/single-html.md`) embedding WaSHI and gzipped WASM. |
+| **Web chat preview** *(Claude / ChatGPT / Gemini)* | *"Build an interactive visualization for this model using `@ohtaman/washi`."* | CDN imports matching the sandbox's CSP (including `*-inline.js` where `fetch()` is blocked). |
+
+Use the explicit prompt templates below when you want to pin a specific output format or when working in an environment without the WaSHI skill or documentation loaded.
 
 ### Hosted AI Previews & Instant URL Sharing (`*-inline.js` + ESM)
 
@@ -168,7 +181,7 @@ Read skills/washi/references/single-html.md (or node_modules/@ohtaman/washi/skil
 - Verify that dist/index.html runs over file:// in headless Chromium with zero external HTTP requests and zero console errors.
 ```
 
-**`file://` runtime notes**: Loading `washi.min.js` from an HTTPS CDN runs directly on `file://`. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation. Pass `{ useWorker: true }` in interactive `http(s):` apps when long solves should run off the UI thread; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
+**`file://` runtime notes**: Loading `washi.min.js` or `dist/washi.js` from an HTTPS CDN runs directly on `file://` with no `*-inline.js` pack. Self-hosted `.wasm` files require `http://` or `https://`, and browser Z3 requires Cross-Origin Isolation. Pass `{ useWorker: true }` in interactive `http(s):` apps when long solves should run off the UI thread; see [Runtime Environments](./runtimes.md) and [Cross-Origin Isolation](./cross-origin.md).
 
 ### Offline Desktop & Mobile Apps (Vite + Tauri / Capacitor / PWA)
 
