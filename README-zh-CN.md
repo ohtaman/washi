@@ -201,12 +201,13 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 - **原生 ESM / Script 标签 / CDN**：部署 `dist/` 目录（含 `washi.js`、`core-*.js`、`washi.min.js` 与 `solvers/`）或从 CDN 加载。`washi.js` 与 `washi.min.js` 均已开箱内置 HiGHS 与 Pumpkin。
 
 ```html
-<!-- 浏览器原生 ESM（同时包含 HiGHS 与 Pumpkin） -->
+<!-- 浏览器原生 ESM / CDN（同时包含 HiGHS 与 Pumpkin） -->
 <script type="module">
-  import { Model } from "./washi/washi.js";
+  import { Model } from "https://esm.sh/@ohtaman/washi";
+  // jsDelivr 直链 / 自托管示例: "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js" / "./washi/washi.js"
   // 可选求解器插件:
-  // import "./washi/solvers/glpk.js";    // 可选 GLPK 插件
-  // import "./washi/solvers/z3.js";      // 可选 Z3 插件（见下方说明）
+  // import "https://esm.sh/@ohtaman/washi/solvers/glpk"; // 可选 GLPK 插件
+  // import "https://esm.sh/@ohtaman/washi/solvers/z3";   // 可选 Z3 插件（见下方说明）
   const m = new Model();
   await m.solve();
 </script>
@@ -216,7 +217,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **受严格 CSP 限制的单文件页面（`connect-src 'none'`）**：若宿主环境允许加载 CDN 脚本（`script-src`）但拦截 `.wasm` 的 `fetch()`，只需在首次调用 `solve()` / `check()` 之前加载自注册内联 WASM 包（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js`——同一文件同时支持 ES 模块 `import` 与传统 `<script>` 标签），无需手写 base64 解码或 setter。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
+> **受严格 CSP 限制的单文件预览环境（Claude.ai Artifacts、ChatGPT、Codex 等 — `connect-src 'none'` / `'self'`）**：若宿主环境允许加载 CDN 脚本（`script-src`）但拦截 `.wasm` 的 `fetch()`，只需在首次调用 `solve()` / `check()` 之前加载自注册内联 WASM 包（`dist/solvers/highs-inline.js` / `dist/solvers/pumpkin-inline.js`，对应包子路径 `@ohtaman/washi/solvers/*-inline`），无需手写 base64 解码或 setter。详见[运行环境与部署指南](https://washi.ohtaman.dev/zh/getting-started/runtimes#csp-fetch-free)。
 
 > [!NOTE]
 > **浏览器中使用 Z3**：Z3 的 WebAssembly 引擎依赖 `SharedArrayBuffer`，需要 **Secure Context**（`HTTPS` 或 `localhost`）以及跨源隔离响应头（`Cross-Origin-Opener-Policy: same-origin` 与 `Cross-Origin-Embedder-Policy: require-corp`）。详见[跨源隔离指南](https://washi.ohtaman.dev/zh/getting-started/cross-origin)与 [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md)。**HiGHS**、**Pumpkin** 与 **GLPK** 均无需跨源隔离响应头即可运行。

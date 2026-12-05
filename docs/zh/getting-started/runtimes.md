@@ -323,7 +323,7 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 | **Claude.ai Artifacts**（编辑与公开分享链接） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
 | **ChatGPT 内联可视化**（`codex-inline-visualization-*`） | 被拦截 | 可用（ESM 稳定；传统脚本冷加载可能竞态） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
 | **Codex 内联可视化**（`codex-sandbox://...`） | 被拦截 | 可用（ESM 与传统脚本） | 被拦截 | 方式 A（ESM + `*-inline.js`） |
-| **Gemini Canvas 与 Google Sites**（一键发布） | 可用 | 可用（ESM 与传统脚本） | 可用 | 方式 A 通用，也支持 `{ useWorker: true }` |
+| **Gemini Canvas 与 Google Sites**（一键发布） | 可用 | 可用（ESM 与传统脚本） | 可用（经典 `washi.min.js`） | 方式 A（默认 `useWorker: false`）通用；需 `{ useWorker: true }` 时请用方式 B（`washi.min.js`） |
 | **Antigravity HTML 工件预览** | 被拦截（屏蔽外部 CDN） | 被拦截（CSP 缺少 `'wasm-unsafe-eval'`） | 被拦截 | 通过本地服务器 + 内置浏览器预览，或在 Chrome/Safari 中打开 `.html` |
 | **本地浏览器 `file://`**（Chrome / Safari） | 通过 HTTPS CDN 可用 | 可用（CDN 版或 Vite 离线单文件） | 被拦截 | CDN 方式 A，或 [`skills/washi/references/single-html.md`](https://github.com/ohtaman/washi/blob/main/skills/washi/references/single-html.md) |
 
