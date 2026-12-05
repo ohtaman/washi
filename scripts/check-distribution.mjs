@@ -221,11 +221,9 @@ async function preparePeerBrowserAssets(fixtureDir) {
     z3Entry,
     [
       'import * as z3Browser from "../node_modules/z3-solver/build/browser.js";',
-      'import * as z3Kill from "../node_modules/z3-solver/build/kill-threads.js";',
       "const init = z3Browser.init ?? z3Browser.default?.init;",
-      "const killThreads = z3Kill.killThreads ?? z3Kill.default?.killThreads;",
-      "export { init, killThreads };",
-      "export default { ...(z3Browser.default ?? z3Browser), init, killThreads };",
+      "export { init };",
+      "export default { ...(z3Browser.default ?? z3Browser), init };",
     ].join("\n")
   );
   await build({

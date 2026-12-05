@@ -80,7 +80,7 @@ function mergeDefinedOptions(
       }
     }
   }
-  return Object.keys(merged).length > 0 ? (merged as SolverOptions) : {};
+  return merged as SolverOptions;
 }
 
 function validateZ3Options(options: SolverOptions & Record<string, any> = {}): void {
