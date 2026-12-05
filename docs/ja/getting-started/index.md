@@ -44,6 +44,8 @@ npm install glpk.js     # オプション: GLPK ソルバー用（GPL-3.0）
 
 ブラウザで Z3 を使う場合は、セキュアコンテキストと Cross-Origin Isolation ヘッダーが必要です。対象ヘッダーは `Cross-Origin-Opener-Policy` と `Cross-Origin-Embedder-Policy`（略称 `COOP`/`COEP`）で、設定手順は [Cross-Origin Isolation 設定](./cross-origin.md) にまとめています。
 
+ビルドツールを使わずに CDN（`https://esm.sh/@ohtaman/washi`・`dist/washi.js` や Gemini Canvas）から直接読み込む場合、HiGHS と Pumpkin は追加インポートなしでそのまま動作します。**Claude.ai Artifacts**・**ChatGPT**・**Codex** など `.wasm` の `fetch()` が制限される HTML プレビュー環境（`connect-src 'none'` / `'self'`）では `dist/solvers/highs-inline.js` / `pumpkin-inline.js` を併用してください（詳細は[ランタイム環境とデプロイ構成](./runtimes.md#csp-fetch-free)）。
+
 ---
 
 ## 🚀 クイックスタート

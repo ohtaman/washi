@@ -201,12 +201,13 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 - **単体 ESM / script タグ / CDN**: `dist/` 一式（`washi.js`、`core-*.js`、`washi.min.js`、`solvers/`）を配信するか、CDN の URL を指定して読み込みます。`washi.js` と `washi.min.js` のどちらも HiGHS と Pumpkin の両方を内蔵しています。
 
 ```html
-<!-- ブラウザ ESM（HiGHS・Pumpkin の両方を利用可能） -->
+<!-- ブラウザ ESM / CDN（HiGHS・Pumpkin の両方を利用可能） -->
 <script type="module">
-  import { Model } from "./washi/washi.js";
+  import { Model } from "https://esm.sh/@ohtaman/washi";
+  // jsDelivr 直接 URL / セルフホスト時: "https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/washi.js" / "./washi/washi.js"
   // オプションプラグイン:
-  // import "./washi/solvers/glpk.js";    // オプション GLPK プラグイン
-  // import "./washi/solvers/z3.js";      // オプション Z3 プラグイン（下の注記を参照）
+  // import "https://esm.sh/@ohtaman/washi/solvers/glpk"; // オプション GLPK プラグイン
+  // import "https://esm.sh/@ohtaman/washi/solvers/z3";   // オプション Z3 プラグイン（下の注記を参照）
   const m = new Model();
   await m.solve();
 </script>
@@ -216,7 +217,7 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 ```
 
 > [!TIP]
-> **厳格な CSP による単一 HTML 環境（`connect-src 'none'`）**: CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()` がブロックされる環境では、自己登録型のインライン WASM パック（`solvers/highs-inline.js` / `solvers/pumpkin-inline.js` — ESM `import` と通常の `<script>` タグの両方にそのまま対応）を最初の `solve()` / `check()` 前に読み込むだけで動作します（base64 デコードや setter 呼び出し不要）。詳細は[実行環境とデプロイガイド](https://washi.ohtaman.dev/ja/getting-started/runtimes#csp-fetch-free)を参照してください。
+> **厳格な CSP による単一 HTML 環境（Claude.ai Artifacts・ChatGPT・Codex など — `connect-src 'none'` / `'self'`）**: CDN からのスクリプト読み込み（`script-src`）は許可される一方、`.wasm` の `fetch()` がブロックされる環境では、自己登録型のインライン WASM パック（`dist/solvers/highs-inline.js` / `dist/solvers/pumpkin-inline.js`、npm サブパス `@ohtaman/washi/solvers/*-inline`）を最初の `solve()` / `check()` 前に読み込むだけで動作します（base64 デコードや setter 呼び出し不要）。詳細は[実行環境とデプロイガイド](https://washi.ohtaman.dev/ja/getting-started/runtimes#csp-fetch-free)を参照してください。
 
 > [!NOTE]
 > **ブラウザでの Z3 利用**: Z3 の WebAssembly は `SharedArrayBuffer` を使用するため、**Secure Context**（`HTTPS` または `localhost`）と Cross-Origin Isolation ヘッダー（`Cross-Origin-Opener-Policy: same-origin` および `Cross-Origin-Embedder-Policy: require-corp`）が必要です。詳細は [Cross-Origin Isolation 設定](https://washi.ohtaman.dev/ja/getting-started/cross-origin) および [`examples/distribution/`](https://github.com/ohtaman/washi/blob/main/examples/distribution/README.md) を参照してください。**HiGHS**・**Pumpkin**・**GLPK** はこれらのヘッダーなしで動作します。

@@ -44,6 +44,8 @@ npm install glpk.js     # 可选：GLPK 求解器（GPL-3.0）
 
 在浏览器中使用 Z3 需要安全上下文以及跨源隔离响应头，即 `Cross-Origin-Opener-Policy` 与 `Cross-Origin-Embedder-Policy`（简称 `COOP`/`COEP`）。服务器配置方法请参阅[跨源隔离配置](./cross-origin.md)。
 
+若无需打包工具、直接通过 CDN（`https://esm.sh/@ohtaman/washi`、`dist/washi.js` 或 Gemini Canvas）使用，内置 HiGHS 与 Pumpkin 无需额外导入即可开箱运行；在禁用 `.wasm` `fetch()` 的单文件 HTML 沙箱（如 **Claude.ai Artifacts**、**ChatGPT**、**Codex**，`connect-src 'none'` / `'self'`）中，请同时加载 `dist/solvers/highs-inline.js` / `pumpkin-inline.js`，详见[运行时环境与部署配置](./runtimes.md#csp-fetch-free)。
+
 ---
 
 ## 🚀 快速开始
