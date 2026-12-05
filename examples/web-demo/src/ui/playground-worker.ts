@@ -1,6 +1,6 @@
 import { setHighsWasmUrl } from "../../../../src/modeler/solvers/highs/loader.js";
 import { setPumpkinWasmUrl } from "../../../../src/modeler/solvers/pumpkin/loader.js";
-import { setZ3Assets } from "../../../../src/modeler/solvers/z3/loader.js";
+import { registerZ3Solver } from "../../../../src/modeler/solvers/z3/index.js";
 import { executeModelCode, type ExecutionResult } from "./runner.js";
 
 export interface PlaygroundAssetUrls {
@@ -35,7 +35,7 @@ workerScope.onmessage = async (event: MessageEvent<PlaygroundWorkerRequest>) => 
       assetsConfigured = true;
       setHighsWasmUrl(assetUrls.highsWasmUrl);
       setPumpkinWasmUrl(assetUrls.pumpkinWasmUrl);
-      setZ3Assets({ jsUrl: assetUrls.z3JsUrl, wasmUrl: assetUrls.z3WasmUrl });
+      registerZ3Solver({ z3JsUrl: assetUrls.z3JsUrl, z3WasmUrl: assetUrls.z3WasmUrl });
     }
     const raw = await executeModelCode(
       code,

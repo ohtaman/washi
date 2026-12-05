@@ -56,6 +56,8 @@ console.log("Objective:", model.objectiveValue); // 40
 console.log("Shadow price:", cap.dual);          // 2
 ```
 
+在 Node.js 与 Vite / webpack 打包环境中，`import "@ohtaman/washi/solvers/glpk"` 会自动解析 `glpk.js`。若在不使用打包工具的静态 HTML 中直接加载 `dist/browser/solvers/glpk.js`，请通过 `<script type="importmap">` 映射 `"glpk.js"`（例如 `https://cdn.jsdelivr.net/npm/glpk.js/+esm` 或 `https://esm.sh/glpk.js`）。
+
 ---
 
 ## 求解器选项与执行模型

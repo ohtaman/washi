@@ -120,9 +120,10 @@ On the first visit, the Service Worker registers and reloads the page once so `w
 
 ## Runtime Check in WaSHI
 
-Before initializing Z3 in a browser, WaSHI validates both preconditions in order:
+Before initializing Z3 in a browser, WaSHI validates these preconditions in order:
 
 | Check | Failure Condition | Result |
 | --- | --- | --- |
 | **Secure Context** | `!window.isSecureContext` and hostname is not `localhost`, `127.0.0.1`, or `[::1]` | `solve()` / `check()` immediately rejects with an HTTPS or `localhost` requirement error. |
 | **Cross-Origin Isolation** | `SharedArrayBuffer` is missing or `window.crossOriginIsolated !== true` | `solve()` / `check()` immediately rejects listing the required `COOP` and `COEP` headers instead of hanging. |
+| **Browser Asset URLs** | `z3JsUrl` or `z3WasmUrl` not configured via `registerZ3Solver()` or per-call options | `solve()` / `check()` immediately rejects with setup examples for bundlers and CDNs (see [Z3 Solver Guide](../solvers/z3.md)). |

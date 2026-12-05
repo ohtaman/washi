@@ -7,6 +7,13 @@
 <p>Maximize 10x + 6y + 4z with x + y + z ≤ 100, 10x + 4y + 5z ≤ 600, 2x + 2y + 6z ≤ 300 (Integer MIP).</p>
 <button id="solve" disabled>Solve</button>
 <pre id="result">Loading WaSHI & GLPK plugin…</pre>
+<script type="importmap">
+{
+  "imports": {
+    "glpk.js": "https://cdn.jsdelivr.net/npm/glpk.js@5.0.0/+esm"
+  }
+}
+</script>
 <script type="module">
   import { Model, expr, maximize } from "./washi/washi.js";
   import "./washi/solvers/glpk.js";

@@ -14,22 +14,37 @@ async function withDeadline(promise) {
 }
 
 /** Runs against the packed browser distribution, not source imports or mock solvers. */
-export async function checkBrowserRegressions({ browser, serve, fixture, browserRoot }) {
+export async function checkBrowserRegressions({ browser, serve, fixture, browserRoot, peerAssets }) {
   const assets = await serve(browserRoot, true);
   const pagesRoot = path.join(fixture, "pages");
   const site = await serve(pagesRoot, true);
 
   for (const format of ["esm", "iife"]) {
-    for (const solver of ["highs", "glpk", "z3", "pumpkin"]) {
-      const plugin = solver === "highs" || solver === "pumpkin" ? "" : solver;
+    const solvers = format === "esm" ? ["highs", "glpk", "z3", "pumpkin"] : ["highs", "pumpkin"];
+    for (const solver of solvers) {
+      const importMap =
+        format === "esm" && (solver === "glpk" || solver === "z3")
+          ? `<script type="importmap">${JSON.stringify({
+              imports: {
+                ...(solver === "glpk" ? { "glpk.js": `${peerAssets}/factory/glpk.js` } : {}),
+                ...(solver === "z3" ? { "z3-solver": `${peerAssets}/factory/z3-solver.js` } : {}),
+              },
+            })}</script>`
+          : "";
+      const pluginImport =
+        solver === "glpk"
+          ? `import '${assets}/factory/solvers/glpk.js';`
+          : solver === "z3"
+            ? `import { registerZ3Solver } from '${assets}/factory/solvers/z3.js';\nregisterZ3Solver({ z3JsUrl: '${peerAssets}/factory/z3-built.js', z3WasmUrl: '${peerAssets}/factory/z3-built.wasm' });`
+            : "";
       const setup = format === "esm"
-        ? `<script type="module">
+        ? `${importMap}
+           <script type="module">
             import * as api from '${assets}/factory/washi.js';
-            ${plugin ? `import '${assets}/factory/solvers/${plugin}.js';` : ""}
+            ${pluginImport}
             window.api = api;
           </script>`
         : `<script src="${assets}/factory/washi.min.js"></script>
-           ${plugin ? `<script src="${assets}/factory/solvers/${plugin}.min.js"></script>` : ""}
            <script>window.api = Washi;</script>`;
       const file = `regression-${solver}-${format}.html`;
       await writeFile(path.join(pagesRoot, file), setup);
@@ -157,7 +172,7 @@ export async function checkBrowserRegressions({ browser, serve, fixture, browser
           }
         }, solver));
         if (solver === "highs") await checkWorkerCancellation(page);
-        if (solver === "z3") await checkZ3FailureRecovery(page, assets);
+        if (solver === "z3") await checkZ3FailureRecovery(page, assets, peerAssets);
         assert.deepEqual(errors, [], `${solver}/${format}: uncaught browser errors`);
         assert.deepEqual(externalRequests, [], `${solver}/${format}: external network dependency`);
         console.log(`PASS Chromium regression: ${solver}/${format} (declarative API, Big-M, validation, metrics, cancellation/recovery${solver === "z3" || solver === "pumpkin" ? ", SAT/UNSAT/conflicts" : ""})`);
@@ -168,12 +183,16 @@ export async function checkBrowserRegressions({ browser, serve, fixture, browser
   }
 }
 
-async function checkZ3FailureRecovery(page, assets) {
-  await withDeadline(page.evaluate(async (assetsUrl) => {
+async function checkZ3FailureRecovery(page, assets, peerAssets) {
+  await withDeadline(page.evaluate(async ({ assetsUrl, peerUrl }) => {
     const z3 = window.WashiZ3 || await import(`${assetsUrl}/factory/solvers/z3.js`);
+    const z3AssetOpts = {
+      z3JsUrl: `${peerUrl}/factory/z3-built.js`,
+      z3WasmUrl: `${peerUrl}/factory/z3-built.wasm`,
+    };
     const { Model, maximize } = window.api;
     const require = (condition, message) => { if (!condition) throw new Error(message); };
-    const old = await z3.loadZ3();
+    const old = await z3.loadZ3(z3AssetOpts);
     const originalCall = old.em.async_call;
     let started;
     const inFlight = new Promise(resolve => { started = resolve; });
@@ -200,16 +219,16 @@ async function checkZ3FailureRecovery(page, assets) {
     }
     require(!checkModel.hasPrimalSolution && !solveModel.hasPrimalSolution, "Failed operation fabricated a solution");
 
-    const replacement = await z3.loadZ3();
+    const replacement = await z3.loadZ3(z3AssetOpts);
     require(replacement !== old, "Failed runtime was reused");
     staleError({ message: "late failure from the disposed runtime" });
     await z3.killZ3Threads(old);
-    require(await z3.loadZ3() === replacement, "Old cleanup invalidated the replacement");
+    require(await z3.loadZ3(z3AssetOpts) === replacement, "Old cleanup invalidated the replacement");
     require((await checkModel.check("z3")).status === "Sat", "check() did not recover");
     require(await solveModel.solve("z3") === "Optimal" && x.value === 7, "solve() did not recover");
     require(solveModel.verify().valid, "Recovered solution is invalid");
     await z3.killZ3Threads();
-  }, assets));
+  }, { assetsUrl: assets, peerUrl: peerAssets }));
 }
 
 async function checkWorkerCancellation(page) {

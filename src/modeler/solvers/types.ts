@@ -98,6 +98,10 @@ export interface SolverOptions {
   useWorker?: boolean;
   /** AbortSignal to cancel an in-flight solve */
   signal?: AbortSignal;
+  /** Browser URL to `z3-built.js` from `z3-solver` */
+  z3JsUrl?: string;
+  /** Browser URL to `z3-built.wasm` from `z3-solver` */
+  z3WasmUrl?: string;
   /** Callback invoked with real solver progress metrics when available */
   onProgress?: (progress: SolveProgressEvent) => void;
   /** Additional solver-specific options */

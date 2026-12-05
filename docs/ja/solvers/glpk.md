@@ -56,6 +56,8 @@ console.log("Objective:", model.objectiveValue); // 40
 console.log("Shadow price:", cap.dual);          // 2
 ```
 
+Node.js や Vite・webpack バンドラー環境では `import "@ohtaman/washi/solvers/glpk"` だけで `glpk.js` が解決されます。バンドラーなしで静的 HTML から `dist/browser/solvers/glpk.js` を直接読み込む場合は、`<script type="importmap">` で `"glpk.js"` を指定してください（例：`https://cdn.jsdelivr.net/npm/glpk.js/+esm` または `https://esm.sh/glpk.js`）。
+
 ---
 
 ## ソルバーオプションと実行モデル

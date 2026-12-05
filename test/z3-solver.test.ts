@@ -21,6 +21,7 @@ describe("Z3Solver (SMT & SAT & MIP)", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    registerZ3Solver();
   });
 
   it("has correct capabilities for SMT, SAT, and MIP", () => {
@@ -559,6 +560,82 @@ describe("Z3Solver (SMT & SAT & MIP)", () => {
         variables: [x],
       })
     ).rejects.toThrow(/non-numeric|invalid|AST/i);
+  });
+
+  it("configures Z3 default options via registerZ3Solver(), merges per-call overrides without clobbering, and resets cache only when asset URLs change", async () => {
+    expect(() => registerZ3Solver({ z3JsUrl: "" })).toThrow(/z3JsUrl/);
+    expect(() => registerZ3Solver({ useWorker: true } as any)).toThrow(/useWorker/);
+
+    const defaultJs = "https://cdn.example/v1/z3-built.js";
+    const defaultWasm = "https://cdn.example/v1/z3-built.wasm";
+    registerZ3Solver({ z3JsUrl: defaultJs, z3WasmUrl: defaultWasm });
+
+    const solverDefault = getSolver("z3") as Z3Solver;
+    expect(solverDefault.options).toEqual({
+      z3JsUrl: defaultJs,
+      z3WasmUrl: defaultWasm,
+    });
+
+    const ac = new AbortController();
+    const solverWithSignalAndUndefined = getSolver("z3", {
+      signal: ac.signal,
+      z3JsUrl: undefined,
+    }) as Z3Solver;
+    expect(solverWithSignalAndUndefined.options).toEqual({
+      z3JsUrl: defaultJs,
+      z3WasmUrl: defaultWasm,
+      signal: ac.signal,
+    });
+
+    const overrideJs = "https://cdn.example/override/z3-built.js";
+    const solverWithOverride = getSolver("z3", { z3JsUrl: overrideJs }) as Z3Solver;
+    expect(solverWithOverride.options).toEqual({
+      z3JsUrl: overrideJs,
+      z3WasmUrl: defaultWasm,
+    });
+
+    // Per-call check()/solve() overrides preserve unspecified registered defaults
+    const capturedCheckOpts: unknown[] = [];
+    const loadSpy = vi.spyOn(z3Loader, "loadZ3").mockImplementation(async (opts) => {
+      capturedCheckOpts.push(opts);
+      throw new Error("stop-after-loadZ3");
+    });
+
+    const m = new Model("Z3DefaultsMerge");
+    const a = m.bool("a");
+    const x = m.integer("x", { lb: 0, ub: 5 });
+    m.constraint(a, "a_true");
+    m.objective(maximize(x));
+
+    await expect(m.check("z3", { z3JsUrl: overrideJs })).rejects.toThrow("stop-after-loadZ3");
+    await expect(m.solve("z3", { z3JsUrl: overrideJs, z3WasmUrl: undefined })).rejects.toThrow(
+      "stop-after-loadZ3"
+    );
+    expect(capturedCheckOpts[0]).toMatchObject({
+      z3JsUrl: overrideJs,
+      z3WasmUrl: defaultWasm,
+    });
+    expect(capturedCheckOpts[1]).toMatchObject({
+      z3JsUrl: overrideJs,
+      z3WasmUrl: defaultWasm,
+    });
+    loadSpy.mockRestore();
+
+    // Idempotent when re-registered with identical URLs; resets cache when URLs change
+    const resetSpy = vi.spyOn(z3Loader, "resetZ3LoaderCache");
+    registerZ3Solver({ z3JsUrl: defaultJs, z3WasmUrl: defaultWasm });
+    expect(resetSpy).not.toHaveBeenCalled();
+
+    registerZ3Solver({
+      z3JsUrl: "https://cdn.example/v2/z3-built.js",
+      z3WasmUrl: defaultWasm,
+    });
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+
+    // Explicitly passing zero options clears defaults and resets cache
+    registerZ3Solver();
+    expect(resetSpy).toHaveBeenCalledTimes(2);
+    expect((getSolver("z3") as Z3Solver).options).toEqual({});
   });
 });
 

@@ -99,17 +99,20 @@ await m.solve({ useWorker: true });
 
 By default, WaSHI resolves `solvers/highs.wasm` and `solvers/pumpkin.wasm` relative to the bundle via `import.meta.url`. It **never** falls back to external CDNs (`jsDelivr`, `unpkg`, etc.).
 
-If your browser host serves `.wasm` files from a custom path, override the URL globally or per call. For HiGHS, `setHighsWasmUrl()` (from `@ohtaman/washi/solvers/highs`) and `{ wasmUrl }` are browser-only (ignored in Node.js); Pumpkin (`setPumpkinWasmUrl()` from `@ohtaman/washi/solvers/pumpkin`) also accepts `file://` URLs in Node.js, and Z3 uses `setZ3Assets()` or `{ z3JsUrl, z3WasmUrl }`:
+If your browser host serves `.wasm` files from a custom path, override the URL globally or per call. For HiGHS, `setHighsWasmUrl()` (from `@ohtaman/washi/solvers/highs`) and `{ wasmUrl }` are browser-only (ignored in Node.js); Pumpkin (`setPumpkinWasmUrl()` from `@ohtaman/washi/solvers/pumpkin`) also accepts `file://` URLs in Node.js. For optional **Z3** (`z3-solver`, unbundled peer), configure `registerZ3Solver({ z3JsUrl, z3WasmUrl })` or pass `{ z3JsUrl, z3WasmUrl }` per call:
 
 ```typescript
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
-import { setZ3Assets } from "@ohtaman/washi/solvers/z3"; // Optional Z3 plugin
+import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // Optional Z3 plugin
 
 // Option A: Configure globally before solving
 setHighsWasmUrl("/assets/wasm/highs.wasm");
 setPumpkinWasmUrl("/assets/wasm/pumpkin.wasm");
-setZ3Assets({ jsUrl: "/assets/z3/z3-built.js", wasmUrl: "/assets/z3/z3-built.wasm" });
+registerZ3Solver({
+  z3JsUrl: new URL("z3-solver/build/z3-built.js", import.meta.url).href,
+  z3WasmUrl: new URL("z3-solver/build/z3-built.wasm", import.meta.url).href,
+});
 
 // Option B: Configure per solve / check call
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
@@ -214,9 +217,6 @@ For single-file HTML pages, CodePen, or JSFiddle, load `washi.min.js` via a clas
 
     <!-- Core WaSHI + bundled HiGHS & Pumpkin (MIT) via CDN (or "./dist/browser/washi.min.js" when self-hosted) -->
     <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-    <!-- Optional plugins (load after washi.min.js; auto-register when window.Washi is present): -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.min.js"></script> -->
 
     <script>
       (async () => {
@@ -266,8 +266,8 @@ Copy `node_modules/@ohtaman/washi/dist/browser/` to your static origin as a comp
 | **Core** | `washi.js` / `washi.min.js` |
 | **Bundled HiGHS** | `solvers/highs.js`, `solvers/highs.wasm`, `solvers/highs-worker.js`, and `solvers/highs-*.js` chunks |
 | **Bundled Pumpkin** | `solvers/pumpkin.js`, `solvers/pumpkin.wasm`, `solvers/pumpkin-worker.js`, and `solvers/pumpkin-*.js` chunks |
-| **Optional GLPK** | `solvers/glpk.js` / `solvers/glpk.min.js` |
-| **Optional Z3** | `solvers/z3.js` / `solvers/z3.min.js`, `solvers/z3-built.js`, `solvers/z3-built.wasm` |
+| **Optional GLPK** *(unbundled peer)* | `solvers/glpk.js` (requires `glpk.js` resolved via bundler or `<script type="importmap">`) |
+| **Optional Z3** *(unbundled peer)* | `solvers/z3.js` (requires `z3-solver` plus `z3-built.js` & `z3-built.wasm` configured via `registerZ3Solver()`) |
 
 ### 2. Configure CSP Directives
 

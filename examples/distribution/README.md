@@ -13,11 +13,10 @@ python3 -m http.server 8000 --directory examples/distribution
 ### Available Examples:
 - **`esm.html`**: Bundled HiGHS (default) and Pumpkin engines using modern browser ESM (`import { Model } from "./washi/washi.js"`).
 - **`script.html`**: Bundled HiGHS (default) and Pumpkin engines using classic `<script src="./washi/washi.min.js">` (exposes `window.Washi`).
-- **`glpk-esm.html`**: GLPK MIP solver plugin via ESM (`import "./washi/solvers/glpk.js"`).
-- **`glpk-script.html`**: GLPK MIP solver plugin via `<script src="./washi/solvers/glpk.min.js">`.
-- **`z3-esm.html`**: Z3 SMT solver plugin via ESM (`import "./washi/solvers/z3.js"`).
+- **`glpk-esm.html`**: Optional GLPK MIP solver plugin via ESM (`import "./washi/solvers/glpk.js"` + Import Map for `glpk.js`).
+- **`z3-esm.html`**: Optional Z3 SMT solver plugin via ESM (`import { registerZ3Solver } from "./washi/solvers/z3.js"` + Import Map for `z3-solver` and explicit `z3JsUrl` / `z3WasmUrl`).
 
-All solver runtimes, workers, and WebAssembly binaries (`highs.*`, `pumpkin.*`, `z3-*`, `glpk.*`) live uniformly under `dist/browser/solvers/`, and `washi.min.js` bundles both HiGHS and Pumpkin out of the box.
+Bundled solver runtimes, workers, and WebAssembly binaries (`highs.*`, `pumpkin.*`) live under `dist/browser/solvers/`, and `washi.min.js` bundles both HiGHS and Pumpkin out of the box. Optional `glpk.js` and `z3-solver` (`z3-built.js` / `z3-built.wasm`) are not bundled inside `@ohtaman/washi` and are resolved via npm / bundlers, Import Maps, or explicit URLs.
 
 Keep the entire `washi/` directory (including `solvers/` subdirectory, JS, Workers, and WASM) together.
 
@@ -29,19 +28,17 @@ Keep the entire `washi/` directory (including `solvers/` subdirectory, JS, Worke
 HiGHS, Pumpkin (including CP solving and `unsatCore` extraction on bounded integer/boolean models without `COOP`/`COEP` headers), and GLPK run smoothly in standard CodePen pens or iframes using CDN URLs.
 
 > [!NOTE]
-> `washi.min.js` includes both HiGHS and Pumpkin out of the box, and the optional solver plugins under `dist/browser/solvers/` (`glpk.min.js`, `z3.min.js`) require no external CDN fallback; deploy `dist/browser/` together when self-hosting. For local testing with files in this directory, serve `./washi/...` from a local HTTP server.
+> `washi.min.js` includes both HiGHS and Pumpkin out of the box with no external CDN fallback; deploy `dist/browser/` together when self-hosting. For local testing with files in this directory, serve `./washi/...` from a local HTTP server. Optional `glpk.js` and `z3-solver` are unbundled peer dependencies.
 
 In **Settings → JavaScript → External Scripts** (pin to `@latest` or a matching release tag):
 ```text
 https://cdn.jsdelivr.net/npm/@ohtaman/washi@latest/dist/browser/washi.min.js
-https://cdn.jsdelivr.net/npm/@ohtaman/washi@latest/dist/browser/solvers/glpk.min.js
 ```
 
 In the JS panel:
 ```javascript
 const { Model } = window.Washi;
 const cpModel = new Model({ solver: "pumpkin" });
-const lpModel = new Model({ solver: "glpk" });
 ```
 
 ### 2. Z3 Browser Engine Requirement

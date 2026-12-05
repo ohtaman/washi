@@ -107,9 +107,6 @@ export function washiSingleHtmlWasmPlugin(options = {}) {
       ) {
         return `${VIRTUAL_PREFIX}pumpkin-node-runtime`;
       }
-      if (source === "./z3-assets.js" || source.endsWith("/z3-assets.js") || fromSolverDir("z3", "assets")) {
-        return `${VIRTUAL_PREFIX}z3-assets`;
-      }
       if (source === "z3-solver") {
         return `${VIRTUAL_PREFIX}z3-solver`;
       }
@@ -142,8 +139,6 @@ export function washiSingleHtmlWasmPlugin(options = {}) {
             "export async function readPumpkinWasmFileUrl() { throw new Error('Node runtime is unavailable in browser builds.'); }",
             "export async function readBundledPumpkinWasmBytes() { throw new Error('Node runtime is unavailable in browser builds.'); }",
           ].join("\n");
-        case "z3-assets":
-          return "export function getBundledZ3AssetUrls() { throw new Error('Z3 is unsupported in offline single-file HTML builds (SharedArrayBuffer requires COOP/COEP headers).'); }\n";
         case "z3-solver":
           return "export function init() { throw new Error('Z3 is unsupported in offline single-file HTML builds (SharedArrayBuffer requires COOP/COEP headers).'); }\nexport default { init };\n";
         case "glpk":

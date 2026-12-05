@@ -36,11 +36,11 @@ export default defineConfig(() => {
   } else if (target === "glpk") {
     entry = resolve(import.meta.dirname, "src/modeler/solvers/glpk/index.ts");
     name = "WashiGLPK";
-    fileName = () => (iife ? "solvers/glpk.min.js" : "solvers/glpk.js");
+    fileName = () => "solvers/glpk.js";
   } else if (target === "z3") {
     entry = resolve(import.meta.dirname, "src/modeler/solvers/z3/index.ts");
     name = "WashiZ3";
-    fileName = () => (iife ? "solvers/z3.min.js" : "solvers/z3.js");
+    fileName = () => "solvers/z3.js";
   } else if (iife) {
     entry = resolve(import.meta.dirname, "src/index.ts");
     name = "Washi";
@@ -77,6 +77,12 @@ export default defineConfig(() => {
         fileName,
       },
       rollupOptions: {
+        external:
+          target === "glpk"
+            ? ["glpk.js"]
+            : target === "z3"
+              ? ["z3-solver"]
+              : [],
         output:
           target === "glpk" || target === "z3" || iife
             ? { codeSplitting: false }

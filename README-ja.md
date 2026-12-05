@@ -213,8 +213,6 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 
 <!-- script タグ / CodePen (グローバル Washi を公開、HiGHS・Pumpkin 同梱) -->
 <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<!-- オプションプラグインスクリプト (window.Washi に自動登録): -->
-<!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
 ```
 
 > [!TIP]

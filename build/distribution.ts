@@ -13,8 +13,6 @@ const runtimeJs = () => readFileSync(new URL("../src/modeler/solvers/highs/runti
 const pumpkinWasm = () => readFileSync(new URL("../public/solvers/pumpkin.wasm", import.meta.url));
 const pumpkinLicense = () => readFileSync(new URL("../public/solvers/pumpkin.wasm.LICENSE", import.meta.url));
 const pumpkinRuntimeJs = () => readFileSync(new URL("../src/modeler/solvers/pumpkin/runtime.js", import.meta.url));
-const z3Js = () => readFileSync(new URL("./z3-built.js", import.meta.resolve("z3-solver")));
-const z3Wasm = () => readFileSync(new URL("./z3-built.wasm", import.meta.resolve("z3-solver")));
 
 function sha256Hex(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
@@ -175,7 +173,6 @@ export function solverPackageAssets(): Plugin {
           "./pumpkin-assets.js",
           "./pumpkin-worker-factory.js",
           "./pumpkin-node-runtime.js",
-          "./z3-assets.js",
         ].includes(id)
       ) {
         return { id, external: true };
@@ -184,9 +181,6 @@ export function solverPackageAssets(): Plugin {
         if (id === "./assets.js") return { id: "./pumpkin-assets.js", external: true };
         if (id === "./worker-factory.js") return { id: "./pumpkin-worker-factory.js", external: true };
         if (id === "./node-runtime.js") return { id: "./pumpkin-node-runtime.js", external: true };
-      }
-      if (isImporterInSolver(importer, "z3")) {
-        if (id === "./assets.js" || id === "./z3-assets.js") return { id: "./z3-assets.js", external: true };
       }
       if (isImporterInSolver(importer, "highs")) {
         if (id === "./assets.js") return { id: "./highs-assets.js", external: true };
@@ -265,22 +259,13 @@ export function solverPackageAssets(): Plugin {
       });
       this.emitFile({ type: "asset", fileName: "pumpkin.wasm", source: pumpkinWasm() });
       this.emitFile({ type: "asset", fileName: "pumpkin.wasm.LICENSE", source: pumpkinLicense() });
-
-      this.emitFile({
-        type: "asset",
-        fileName: "z3-assets.js",
-        source: 'export function getBundledZ3AssetUrls() { return { jsUrl: new URL("./z3-built.js", import.meta.url).href, wasmUrl: new URL("./z3-built.wasm", import.meta.url).href }; }\n',
-      });
-      this.emitFile({ type: "asset", fileName: "z3-built.js", source: z3Js() });
-      this.emitFile({ type: "asset", fileName: "z3-built.wasm", source: z3Wasm() });
     },
   };
 }
 
-/** Browser distributions place all solver artifacts uniformly under solvers/ (while IIFE washi.min.js bundles both HiGHS and Pumpkin). */
+/** Browser distributions place bundled solver artifacts under solvers/ while keeping optional glpk.js and z3-solver peer dependencies external. */
 export function browserAssets(format: "es" | "iife", target: "core" | "highs" | "pumpkin" | "glpk" | "z3" = "core"): Plugin {
   const assetsId = "\0washi-browser-assets";
-  const z3AssetsId = "\0washi-browser-z3-assets";
   const factoryId = "\0washi-browser-worker-factory";
   const pumpkinAssetsId = "\0washi-browser-pumpkin-assets";
   const pumpkinFactoryId = "\0washi-browser-pumpkin-worker-factory";
@@ -300,7 +285,6 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
       if (
         [
           assetsId,
-          z3AssetsId,
           factoryId,
           pumpkinAssetsId,
           pumpkinFactoryId,
@@ -319,9 +303,6 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
         if (id === "./pumpkin-assets.js" || id === "./assets.js" || id.endsWith("/pumpkin/assets.js")) return pumpkinAssetsId;
         if (id === "./pumpkin-worker-factory.js" || id === "./worker-factory.js" || id.endsWith("/pumpkin/worker-factory.js")) return pumpkinFactoryId;
         if (id === "./pumpkin-node-runtime.js" || id === "./node-runtime.js" || id.endsWith("/pumpkin/node-runtime.js")) return pumpkinNodeId;
-      }
-      if (target === "z3" || isImporterInSolver(importer, "z3")) {
-        if (id === "./z3-assets.js" || id === "./assets.js" || id.endsWith("/z3/assets.js")) return z3AssetsId;
       }
       if (id === "./highs-assets.js" || id === "./assets.js" || id.endsWith("/highs/assets.js")) return assetsId;
       if (id === "./highs-worker-factory.js" || id === "./worker-factory.js" || id.endsWith("/highs/worker-factory.js")) return factoryId;
@@ -352,19 +333,6 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
           return new URL(name, assetBase).href;
         }
         export function getBundledWasmUrl() { return getAssetUrl("${solverPrefix}highs.wasm"); }`;
-      }
-      if (id === z3AssetsId) {
-        return `${base}
-        function getAssetUrl(name) {
-          if (!assetBase) throw new Error("[WaSHI] Load the browser IIFE using an external script src, or use the browser ESM build.");
-          return new URL(name, assetBase).href;
-        }
-        export function getBundledZ3AssetUrls() {
-          return {
-            jsUrl: getAssetUrl("${solverPrefix}z3-built.js"),
-            wasmUrl: getAssetUrl("${solverPrefix}z3-built.wasm"),
-          };
-        }`;
       }
       if (id === factoryId) {
         return `import { getAssetUrl } from ${JSON.stringify(assetsId)};
@@ -441,10 +409,6 @@ export function browserAssets(format: "es" | "iife", target: "core" | "highs" | 
           fileName: "pumpkin-inline.js",
           source: buildInlineWasmPackSource("pumpkin", compatId, pumpkinWasmBytes),
         });
-      }
-      if (target === "z3" && format === "es") {
-        this.emitFile({ type: "asset", fileName: "solvers/z3-built.js", source: z3Js() });
-        this.emitFile({ type: "asset", fileName: "solvers/z3-built.wasm", source: z3Wasm() });
       }
     },
   };
