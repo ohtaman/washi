@@ -68,32 +68,9 @@ Explore WaSHI's interactive WebAssembly playground, decision-support application
 
 <div class="washi-showcase-section">
 
-## 🏥 Applications
+## 💼 Applications
 
 <div class="washi-showcase-grid">
-  <div class="washi-showcase-card">
-    <div class="washi-showcase-thumb">
-      <img src="/showcase/thumb-ai-shift.png" alt="AI Nurse Shift Copilot" class="washi-showcase-thumb-img" loading="lazy" />
-    </div>
-    <div class="washi-showcase-card-body">
-      <div>
-        <div class="washi-showcase-card-top">
-          <span class="washi-showcase-icon">🏥</span>
-          <span class="washi-showcase-badge">Gemini Nano × HiGHS MIP</span>
-        </div>
-        <div class="washi-showcase-title">
-          <a href="/apps/ai-shift/" target="_self" class="washi-showcase-title-link">AI Nurse Shift Copilot</a>
-        </div>
-        <p class="washi-showcase-desc">
-          Optimizes a 1-month, 3-shift roster for 30 nurses locally with WaSHI and HiGHS MIP, with conflict diagnosis when rules become infeasible. Natural-language shift input requires Chrome Built-in AI (Gemini Nano) on a supported Chrome browser.
-        </p>
-      </div>
-      <div class="washi-showcase-actions">
-        <a href="/apps/ai-shift/" target="_self" class="washi-showcase-cta">Open App →</a>
-      </div>
-    </div>
-  </div>
-
   <div class="washi-showcase-card">
     <div class="washi-showcase-thumb">
       <img src="/showcase/thumb-ai-timetable.png" alt="AI University Timetabling Copilot" class="washi-showcase-thumb-img" loading="lazy" />

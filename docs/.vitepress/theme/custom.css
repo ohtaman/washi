@@ -1178,6 +1178,12 @@
   gap: 20px;
 }
 
+@media (min-width: 640px) {
+  .washi-showcase-grid:has(> .washi-showcase-card:only-child) {
+    grid-template-columns: repeat(2, minmax(280px, 1fr));
+  }
+}
+
 .washi-showcase-card {
   position: relative;
   cursor: pointer;

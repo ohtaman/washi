@@ -68,32 +68,9 @@ aside: false
 
 <div class="washi-showcase-section">
 
-## 🏥 実務アプリケーション
+## 💼 実務アプリケーション
 
 <div class="washi-showcase-grid">
-  <div class="washi-showcase-card">
-    <div class="washi-showcase-thumb">
-      <img src="/showcase/thumb-ai-shift.png" alt="ナーススケジューリング AI Copilot" class="washi-showcase-thumb-img" loading="lazy" />
-    </div>
-    <div class="washi-showcase-card-body">
-      <div>
-        <div class="washi-showcase-card-top">
-          <span class="washi-showcase-icon">🏥</span>
-          <span class="washi-showcase-badge">Gemini Nano × HiGHS MIP</span>
-        </div>
-        <div class="washi-showcase-title">
-          <a href="/apps/ai-shift/" target="_self" class="washi-showcase-title-link">ナーススケジューリング AI Copilot</a>
-        </div>
-        <p class="washi-showcase-desc">
-          30 名・1 ヶ月の 3 交代シフトを WaSHI と HiGHS（MIP ソルバー）でローカル最適化し、実行不能時は制約の矛盾診断を行います。自然言語での条件入力には Chrome Built-in AI（Gemini Nano）に対応したブラウザ環境が必要です。
-        </p>
-      </div>
-      <div class="washi-showcase-actions">
-        <a href="/apps/ai-shift/" target="_self" class="washi-showcase-cta">アプリを開く →</a>
-      </div>
-    </div>
-  </div>
-
   <div class="washi-showcase-card">
     <div class="washi-showcase-thumb">
       <img src="/showcase/thumb-ai-timetable.png" alt="大学時間割編成 AI Copilot" class="washi-showcase-thumb-img" loading="lazy" />
