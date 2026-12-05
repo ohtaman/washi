@@ -10,7 +10,7 @@ WaSHI は、ソルバーを切り替えられるプラグイン構造を採用�
 | :--- | :--- | :--- | :--- | :--- |
 | **[HiGHS](./highs.md)** | **MIT** | **LP, MIP, 凸 QP**（連続・整数・真偽値） | 実務・本番環境の数理最適化、オペレーションズ・リサーチ、凸 QP によるポートフォリオ最適化 | **同梱デフォルト**（追加依存・インポート不要。個別 API は `@ohtaman/washi/solvers/highs`） |
 | **[Pumpkin](./pumpkin.md)** | **MIT** | **CP、命題論理**（有界な整数・真偽値のみ、`Continuous` 不可） | 非重複制約付きスケジューリング、CP グローバル制約、離散モデルの `unsatCore` | **同梱**（`{ solver: "pumpkin" }`、追加依存・インポート不要。個別 API は `@ohtaman/washi/solvers/pumpkin`） |
-| **[Z3](./z3.md)**（`z3-solver` 経由） | **MIT** | **SMT、SAT、LP/MIP**（連続・整数・真偽値） | 連続変数や小数の係数・定数を含む論理ルール、連続・整数混在モデルの矛盾診断（`unsatCore`） | **オプション**（`@ohtaman/washi/solvers/z3`、要 `z3-solver`）。ブラウザでは Secure Context（`HTTPS` / `localhost`）と `COOP`/`COEP` ヘッダーが必要 |
+| **[Z3](./z3.md)**（`z3-solver` 経由） | **MIT** | **SMT、SAT、LP/MIP**（連続・整数・真偽値） | 連続変数や小数の係数・定数を含む論理ルール、連続・整数混在モデルの矛盾診断（`unsatCore`） | **オプション**（`@ohtaman/washi/solvers/z3`、要 `z3-solver`）。ブラウザでは Secure Context（`HTTPS` / `localhost`）、`COOP`/`COEP` ヘッダー、および `registerZ3Solver({ z3JsUrl, z3WasmUrl })` によるアセット URL 指定が必要 |
 | **[GLPK](./glpk.md)**（`glpk.js` 経由） | **GPL-3.0** | **LP, MIP**（連続・整数） | 学術ベンチマーク、既存 GLPK モデルとの互換検証 | **オプション**（`@ohtaman/washi/solvers/glpk`、要 `glpk.js`。GPL-3.0 ライセンスに注意） |
 | **Mock**（`MockSolver`） | **MIT** | *任意*（固定応答スタブ） | WebAssembly を読み込まずに高速実行できる CI・単体テスト | **標準搭載**（`solver: "mock"` または `new MockSolver(...)`） |
 

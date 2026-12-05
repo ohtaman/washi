@@ -20,22 +20,12 @@ delete process.env.WASHI_BROWSER_FORMAT;
 process.env.WASHI_BROWSER_TARGET = "pumpkin";
 await build({ configFile: "vite.config.browser.ts" });
 
-// 5. Optional GLPK ESM (solvers/glpk.js)
+// 5. Optional GLPK ESM wrapper (solvers/glpk.js; glpk.js stays external peerDependency)
 delete process.env.WASHI_BROWSER_FORMAT;
 process.env.WASHI_BROWSER_TARGET = "glpk";
 await build({ configFile: "vite.config.browser.ts" });
 
-// 6. Optional GLPK IIFE (solvers/glpk.min.js)
-process.env.WASHI_BROWSER_FORMAT = "iife";
-process.env.WASHI_BROWSER_TARGET = "glpk";
-await build({ configFile: "vite.config.browser.ts" });
-
-// 7. Optional Z3 ESM (solvers/z3.js, solvers/z3-built.*)
+// 6. Optional Z3 ESM wrapper (solvers/z3.js; z3-solver & z3-built.{js,wasm} stay external peerDependency)
 delete process.env.WASHI_BROWSER_FORMAT;
-process.env.WASHI_BROWSER_TARGET = "z3";
-await build({ configFile: "vite.config.browser.ts" });
-
-// 8. Optional Z3 IIFE (solvers/z3.min.js)
-process.env.WASHI_BROWSER_FORMAT = "iife";
 process.env.WASHI_BROWSER_TARGET = "z3";
 await build({ configFile: "vite.config.browser.ts" });

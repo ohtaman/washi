@@ -99,17 +99,20 @@ await m.solve({ useWorker: true });
 
 默认情况下，WaSHI 通过 `import.meta.url` 相对打包产物解析 `solvers/highs.wasm` 与 `solvers/pumpkin.wasm`。它**绝不会**隐式回退到外部公共 CDN（如 `jsDelivr`、`unpkg` 等）。
 
-如果浏览器端从自定义路径托管 `.wasm` 文件，可在全局或每次调用时覆写 URL。对于 HiGHS，`setHighsWasmUrl()`（位于 `@ohtaman/washi/solvers/highs`）与 `{ wasmUrl }` 仅在浏览器中生效（Node.js 下会被忽略）；Pumpkin（`@ohtaman/washi/solvers/pumpkin` 的 `setPumpkinWasmUrl()`）在 Node.js 中还支持 `file://` URL，而 Z3 则使用 `setZ3Assets()` 或 `{ z3JsUrl, z3WasmUrl }`：
+如果浏览器端从自定义路径托管 `.wasm` 文件，可在全局或每次调用时覆写 URL。对于 HiGHS，`setHighsWasmUrl()`（位于 `@ohtaman/washi/solvers/highs`）与 `{ wasmUrl }` 仅在浏览器中生效（Node.js 下会被忽略）；Pumpkin（`@ohtaman/washi/solvers/pumpkin` 的 `setPumpkinWasmUrl()`）在 Node.js 中还支持 `file://` URL。对于未随包捆绑的可选 **Z3**（`z3-solver`），在浏览器中请使用 `registerZ3Solver({ z3JsUrl, z3WasmUrl })` 或在每次调用中传入 `{ z3JsUrl, z3WasmUrl }`：
 
 ```typescript
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
-import { setZ3Assets } from "@ohtaman/washi/solvers/z3"; // 可选 Z3 插件
+import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // 可选 Z3 插件
 
 // 方式 A：在求解前全局配置
 setHighsWasmUrl("/assets/wasm/highs.wasm");
 setPumpkinWasmUrl("/assets/wasm/pumpkin.wasm");
-setZ3Assets({ jsUrl: "/assets/z3/z3-built.js", wasmUrl: "/assets/z3/z3-built.wasm" });
+registerZ3Solver({
+  z3JsUrl: new URL("z3-solver/build/z3-built.js", import.meta.url).href,
+  z3WasmUrl: new URL("z3-solver/build/z3-built.wasm", import.meta.url).href,
+});
 
 // 方式 B：在每次调用 solve / check 时单独配置
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
@@ -214,9 +217,6 @@ export default function OptimizerComponent() {
 
     <!-- 通过 CDN 加载 WaSHI 核心 + 内置 HiGHS 与 Pumpkin（MIT）（自托管时可使用 "./dist/browser/washi.min.js"） -->
     <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-    <!-- 可选插件（若已加载 window.Washi 则自动注册求解器）： -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.min.js"></script> -->
 
     <script>
       (async () => {
@@ -266,8 +266,8 @@ WaSHI 绝不会主动联网或回退到公共 CDN。在物理隔离的内网或�
 | **核心** | `washi.js` / `washi.min.js` |
 | **内置 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js` 及 `solvers/highs-*.js` 分块 |
 | **内置 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js` 及 `solvers/pumpkin-*.js` 分块 |
-| **可选 GLPK** | `solvers/glpk.js` / `solvers/glpk.min.js` |
-| **可选 Z3** | `solvers/z3.js` / `solvers/z3.min.js`、`solvers/z3-built.js`、`solvers/z3-built.wasm` |
+| **可选 GLPK** *（外部对等依赖）* | `solvers/glpk.js`（需通过打包工具或 `<script type="importmap">` 解析 `glpk.js`） |
+| **可选 Z3** *（外部对等依赖）* | `solvers/z3.js`（需安装 `z3-solver` 并通过 `registerZ3Solver()` 配置 `z3-built.js` 与 `z3-built.wasm`） |
 
 ### 2. 配置 CSP 指令
 

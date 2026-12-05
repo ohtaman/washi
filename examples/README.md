@@ -92,6 +92,5 @@ the complete browser distribution and how to use CDN scripts in CodePen.
 | --- | --- | --- |
 | [esm.html](distribution/esm.html) | Browser ESM | HiGHS |
 | [script.html](distribution/script.html) | Classic script tag | HiGHS |
-| [glpk-esm.html](distribution/glpk-esm.html) | Browser ESM plugin | GLPK |
-| [glpk-script.html](distribution/glpk-script.html) | Classic script plugin | GLPK |
-| [z3-esm.html](distribution/z3-esm.html) | Browser ESM plugin; requires cross-origin isolation | Z3 |
+| [glpk-esm.html](distribution/glpk-esm.html) | Browser ESM plugin + Import Map | GLPK |
+| [z3-esm.html](distribution/z3-esm.html) | Browser ESM plugin + Import Map; requires COOP/COEP | Z3 |

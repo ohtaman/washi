@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import * as z3Module from "../src/modeler/solvers/z3/index.js";
+import * as z3LoaderModule from "../src/modeler/solvers/z3/loader.js";
 import {
   probeAssetUrl,
   ensureInitZ3Loaded,
+  resolveZ3AssetUrls,
   validateZ3BrowserEnvironment,
 } from "../src/modeler/solvers/z3/loader.js";
 
@@ -277,6 +280,39 @@ describe("Z3 Asset Loader & Probe", () => {
       } finally {
         Object.setPrototypeOf(globalThis, origProto);
       }
+    });
+  });
+
+  describe("resolveZ3AssetUrls & removed setZ3Assets", () => {
+    it("does not export setZ3Assets from z3 solver or loader modules", () => {
+      expect("setZ3Assets" in z3Module).toBe(false);
+      expect("setZ3Assets" in z3LoaderModule).toBe(false);
+    });
+
+    it("throws actionable error when z3JsUrl or z3WasmUrl is missing (no bundled or silent CDN fallback)", () => {
+      expect(() => resolveZ3AssetUrls({})).toThrow(/z3JsUrl.*z3WasmUrl/s);
+      expect(() => resolveZ3AssetUrls({})).toThrow(/registerZ3Solver/);
+      expect(() => resolveZ3AssetUrls({})).toThrow(/z3-solver\/build\/z3-built/);
+      expect(() => resolveZ3AssetUrls({})).toThrow(/https:\/\//);
+
+      expect(() =>
+        resolveZ3AssetUrls({ z3JsUrl: "https://example.test/z3-built.js" })
+      ).toThrow(/z3WasmUrl/);
+      expect(() =>
+        resolveZ3AssetUrls({ z3WasmUrl: "https://example.test/z3-built.wasm" })
+      ).toThrow(/z3JsUrl/);
+    });
+
+    it("returns explicit z3JsUrl and z3WasmUrl when both are configured", () => {
+      expect(
+        resolveZ3AssetUrls({
+          z3JsUrl: "https://example.test/z3-built.js",
+          z3WasmUrl: "https://example.test/z3-built.wasm",
+        })
+      ).toEqual({
+        jsUrl: "https://example.test/z3-built.js",
+        wasmUrl: "https://example.test/z3-built.wasm",
+      });
     });
   });
 });

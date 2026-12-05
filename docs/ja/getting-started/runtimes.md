@@ -99,17 +99,20 @@ await m.solve({ useWorker: true });
 
 デフォルトでは、`import.meta.url` を使ってバンドルからの相対パスで `solvers/highs.wasm` と `solvers/pumpkin.wasm` を解決します。外部 CDN（`jsDelivr` や `unpkg` など）へ暗黙的にフォールバックすることは一切ありません。
 
-ブラウザ配信でカスタムパスから `.wasm` を読み込む場合は、グローバルまたは呼び出しごとに URL を上書きできます。HiGHS の `setHighsWasmUrl()`（`@ohtaman/washi/solvers/highs`）と `{ wasmUrl }` はブラウザ専用で Node.js では無視されます。Pumpkin（`@ohtaman/washi/solvers/pumpkin` の `setPumpkinWasmUrl()`）は Node.js で `file://` URL にも対応し、Z3 では `setZ3Assets()` または `{ z3JsUrl, z3WasmUrl }` を使います：
+ブラウザ配信でカスタムパスから `.wasm` を読み込む場合は、グローバルまたは呼び出しごとに URL を上書きできます。HiGHS の `setHighsWasmUrl()`（`@ohtaman/washi/solvers/highs`）と `{ wasmUrl }` はブラウザ専用で Node.js では無視されます。Pumpkin（`@ohtaman/washi/solvers/pumpkin` の `setPumpkinWasmUrl()`）は Node.js で `file://` URL にも対応します。非同梱のオプション **Z3**（`z3-solver`）をブラウザで使う場合は、`registerZ3Solver({ z3JsUrl, z3WasmUrl })` または呼び出しごとの `{ z3JsUrl, z3WasmUrl }` で `z3-built.{js,wasm}` の URL を指定してください：
 
 ```typescript
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
-import { setZ3Assets } from "@ohtaman/washi/solvers/z3"; // オプションの Z3 プラグイン
+import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // オプションの Z3 プラグイン
 
 // 方法 A: 求解前にグローバル設定
 setHighsWasmUrl("/assets/wasm/highs.wasm");
 setPumpkinWasmUrl("/assets/wasm/pumpkin.wasm");
-setZ3Assets({ jsUrl: "/assets/z3/z3-built.js", wasmUrl: "/assets/z3/z3-built.wasm" });
+registerZ3Solver({
+  z3JsUrl: new URL("z3-solver/build/z3-built.js", import.meta.url).href,
+  z3WasmUrl: new URL("z3-solver/build/z3-built.wasm", import.meta.url).href,
+});
 
 // 方法 B: solve / check 呼び出しごとに指定
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
@@ -214,9 +217,6 @@ WebView 環境では、Z3 の [Cross-Origin Isolation](./cross-origin.md) 要件
 
     <!-- CDN からの WaSHI コア + 同梱 HiGHS・Pumpkin（MIT）読み込み（セルフホスト時は "./dist/browser/washi.min.js" 等） -->
     <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-    <!-- オプションプラグイン（window.Washi が読み込み済みならソルバーを自動登録）: -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
-    <!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/z3.min.js"></script> -->
 
     <script>
       (async () => {
@@ -266,8 +266,8 @@ WaSHI は外部 CDN への暗黙的な通信を行いません。閉域網や厳
 | **コア** | `washi.js` / `washi.min.js` |
 | **同梱 HiGHS** | `solvers/highs.js`、`solvers/highs.wasm`、`solvers/highs-worker.js`、`solvers/highs-*.js` チャンク |
 | **同梱 Pumpkin** | `solvers/pumpkin.js`、`solvers/pumpkin.wasm`、`solvers/pumpkin-worker.js`、`solvers/pumpkin-*.js` チャンク |
-| **オプション GLPK** | `solvers/glpk.js` / `solvers/glpk.min.js` |
-| **オプション Z3** | `solvers/z3.js` / `solvers/z3.min.js`、`solvers/z3-built.js`、`solvers/z3-built.wasm` |
+| **オプション GLPK** *(非同梱 peer)* | `solvers/glpk.js`（バンドラーまたは `<script type="importmap">` による `glpk.js` 解決が必要） |
+| **オプション Z3** *(非同梱 peer)* | `solvers/z3.js`（`z3-solver` と `registerZ3Solver()` による `z3-built.js`・`z3-built.wasm` の指定が必要） |
 
 ### 2. CSP ディレクティブを設定する
 

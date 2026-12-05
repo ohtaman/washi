@@ -56,6 +56,8 @@ console.log("Objective:", model.objectiveValue); // 40
 console.log("Shadow price:", cap.dual);          // 2
 ```
 
+In Node.js and Vite/webpack bundlers, `import "@ohtaman/washi/solvers/glpk"` resolves `glpk.js` automatically. When loading `dist/browser/solvers/glpk.js` directly in HTML without a bundler, map `"glpk.js"` via `<script type="importmap">` (e.g. `https://cdn.jsdelivr.net/npm/glpk.js/+esm` or `https://esm.sh/glpk.js`).
+
 ---
 
 ## Solver Options & Execution Model

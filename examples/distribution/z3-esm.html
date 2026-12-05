@@ -11,9 +11,21 @@
 </p>
 <button id="solve" disabled>Check Rules</button>
 <pre id="result">Loading WaSHI & Z3 plugin…</pre>
+<script type="importmap">
+{
+  "imports": {
+    "z3-solver": "https://cdn.jsdelivr.net/npm/z3-solver@5.2.0/+esm"
+  }
+}
+</script>
 <script type="module">
   import { Model, not, and, or, implies } from "./washi/washi.js";
-  import "./washi/solvers/z3.js";
+  import { registerZ3Solver } from "./washi/solvers/z3.js";
+
+  registerZ3Solver({
+    z3JsUrl: "https://cdn.jsdelivr.net/npm/z3-solver@5.2.0/build/z3-built.js",
+    z3WasmUrl: "https://cdn.jsdelivr.net/npm/z3-solver@5.2.0/build/z3-built.wasm",
+  });
 
   const button = document.querySelector("#solve");
   const output = document.querySelector("#result");

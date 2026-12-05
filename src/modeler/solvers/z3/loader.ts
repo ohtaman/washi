@@ -1,10 +1,6 @@
-import { getBundledZ3AssetUrls } from "./assets.js";
-
 type Z3Instance = any;
 
 let z3InitPromise: Promise<Z3Instance> | null = null;
-let customZ3JsUrl: string | null = null;
-let customZ3WasmUrl: string | null = null;
 interface Z3Runtime {
   instance: Z3Instance | null;
   error: Error | null;
@@ -146,15 +142,6 @@ function attachPThreadWorkerErrorHandling(em: any, runtime: Z3Runtime): void {
 }
 
 /**
- * Configure explicit URLs for Z3 assets (z3-built.js and z3-built.wasm).
- */
-export function setZ3Assets(urls: { jsUrl?: string | null; wasmUrl?: string | null }): void {
-  if (urls.jsUrl !== undefined) customZ3JsUrl = urls.jsUrl;
-  if (urls.wasmUrl !== undefined) customZ3WasmUrl = urls.wasmUrl;
-  resetZ3LoaderCache();
-}
-
-/**
  * Reset cached Z3 initialization promise and instance (for testing and retry).
  */
 export function resetZ3LoaderCache(): void {
@@ -266,25 +253,36 @@ export async function probeAssetUrl(url: string, assetName: string): Promise<voi
 }
 
 /**
- * Resolve asset URLs for z3-built.js and z3-built.wasm in browser environments.
+ * Resolve required asset URLs for `z3-built.js` and `z3-built.wasm` in browser environments.
+ * Requires both `z3JsUrl` and `z3WasmUrl` to be configured via `registerZ3Solver({ z3JsUrl, z3WasmUrl })`
+ * or per-call solver options (never falls back to bundled Z3 assets or external CDNs).
  */
 export function resolveZ3AssetUrls(options: { z3JsUrl?: string; z3WasmUrl?: string; [key: string]: any } = {}): { jsUrl: string; wasmUrl: string } {
-  if (options.z3JsUrl && options.z3WasmUrl) {
-    return { jsUrl: options.z3JsUrl, wasmUrl: options.z3WasmUrl };
+  const jsUrl = options.z3JsUrl;
+  const wasmUrl = options.z3WasmUrl;
+  if (jsUrl && wasmUrl) {
+    return { jsUrl, wasmUrl };
   }
 
-  if (customZ3JsUrl && customZ3WasmUrl) {
-    return {
-      jsUrl: options.z3JsUrl || customZ3JsUrl,
-      wasmUrl: options.z3WasmUrl || customZ3WasmUrl,
-    };
-  }
+  const missing: string[] = [];
+  if (!jsUrl) missing.push("z3JsUrl");
+  if (!wasmUrl) missing.push("z3WasmUrl");
 
-  const bundled = getBundledZ3AssetUrls();
-  return {
-    jsUrl: options.z3JsUrl || customZ3JsUrl || bundled.jsUrl,
-    wasmUrl: options.z3WasmUrl || customZ3WasmUrl || bundled.wasmUrl,
-  };
+  throw new Error(
+    `[WaSHI] Browser Z3 requires explicit ${missing.join(" and ")} asset URL(s) because WaSHI does not bundle z3-built.js/wasm.\n` +
+      `Install z3-solver and configure registerZ3Solver() before solving:\n` +
+      `  // Bundler (Vite / webpack):\n` +
+      `  registerZ3Solver({\n` +
+      `    z3JsUrl: new URL("z3-solver/build/z3-built.js", import.meta.url).href,\n` +
+      `    z3WasmUrl: new URL("z3-solver/build/z3-built.wasm", import.meta.url).href,\n` +
+      `  });\n` +
+      `  // Or CDN / self-hosted static path:\n` +
+      `  registerZ3Solver({\n` +
+      `    z3JsUrl: "https://cdn.jsdelivr.net/npm/z3-solver/build/z3-built.js",\n` +
+      `    z3WasmUrl: "https://cdn.jsdelivr.net/npm/z3-solver/build/z3-built.wasm",\n` +
+      `  });\n` +
+      `You can also pass { z3JsUrl, z3WasmUrl } per m.solve() / m.check() call.`
+  );
 }
 
 /**
@@ -495,8 +493,12 @@ export async function loadZ3(options: { z3JsUrl?: string; z3WasmUrl?: string; [k
     };
 
     try {
-      const z3 = await import("z3-solver");
-      return await initialize(() => z3.init(moduleOverrides));
+      const z3Mod = (await import("z3-solver")) as { init?: (overrides?: unknown) => Promise<Z3Instance>; default?: { init?: (overrides?: unknown) => Promise<Z3Instance> } };
+      const z3Init = typeof z3Mod.init === "function" ? z3Mod.init : z3Mod.default?.init;
+      if (typeof z3Init !== "function") {
+        throw new Error('Optional "z3-solver" module did not export init().');
+      }
+      return await initialize(() => z3Init(moduleOverrides));
     } catch (err: any) {
       throw new Error(
         `[WaSHI] Failed to initialize Z3 in browser: ${err?.message || String(err)}`,
@@ -524,7 +526,12 @@ export async function killZ3Threads(z3Instance?: any): Promise<void> {
   // A pending init is already rejected; its late instance will be disposed by initialize().
   if (!instance?.em) return;
   try {
-    const { killThreads } = await import("z3-solver");
+    const z3Mod = (await import("z3-solver")) as {
+      killThreads?: (em: unknown) => Promise<void>;
+      default?: { killThreads?: (em: unknown) => Promise<void> };
+    };
+    const killThreads =
+      typeof z3Mod.killThreads === "function" ? z3Mod.killThreads : z3Mod.default?.killThreads;
     if (typeof killThreads === "function") {
       await killThreads(instance.em);
     } else {

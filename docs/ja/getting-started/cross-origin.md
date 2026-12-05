@@ -120,9 +120,10 @@ GitHub Pages などの環境では HTTP レスポンスヘッダーを独自に�
 
 ## WaSHI における実行時チェック
 
-ブラウザで Z3 を初期化する前に、WaSHI は次の 2 つの前提条件を順番に検証します：
+ブラウザで Z3 を初期化する前に、WaSHI は次の前提条件を順番に検証します：
 
 | チェック項目 | 失敗条件 | 動作 |
 | --- | --- | --- |
 | **セキュアコンテキスト** | `!window.isSecureContext` かつホスト名が `localhost` / `127.0.0.1` / `[::1]` でない | `solve()`・`check()` が、HTTPS または `localhost` が必要である旨のエラーで即座に reject されます。 |
 | **Cross-Origin Isolation** | `SharedArrayBuffer` 未定義または `window.crossOriginIsolated !== true` | `solve()`・`check()` がハングせず、必要な `COOP`・`COEP` ヘッダーを示すエラーで即座に reject されます。 |
+| **ブラウザアセット URL** | `registerZ3Solver()` または呼び出しオプションで `z3JsUrl`・`z3WasmUrl` が未設定 | `solve()`・`check()` がバンドラー・CDN 向けの設定例付きエラーで即座に reject されます（[Z3 ガイド](../solvers/z3.md) 参照）。 |

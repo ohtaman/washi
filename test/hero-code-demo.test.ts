@@ -470,9 +470,9 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
       resetSnippetRunnerStateForTests();
     }
 
-    // Comment mentioning z3 must NOT trigger setZ3Assets/loadZ3; per-call z3JsUrl/z3WasmUrl must pass through
+    // Comment mentioning z3 must NOT trigger registerZ3Solver/loadZ3; per-call z3JsUrl/z3WasmUrl must pass through
     const z3Mod = await import("../src/modeler/solvers/z3/index.js");
-    const setZ3AssetsSpy = vi.spyOn(z3Mod, "setZ3Assets");
+    const registerZ3SolverSpy = vi.spyOn(z3Mod, "registerZ3Solver");
     const loadZ3Spy = vi.spyOn(z3Mod, "loadZ3");
     try {
       z3Mod.resetZ3LoaderCache();
@@ -485,7 +485,7 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
         await m.solve();
       `);
       expect(commentZ3Res.errorMsg).toBeNull();
-      expect(setZ3AssetsSpy).not.toHaveBeenCalled();
+      expect(registerZ3SolverSpy).not.toHaveBeenCalled();
       expect(loadZ3Spy).not.toHaveBeenCalled();
 
       const z3OverrideRes = await runWashiSnippet(`
@@ -500,14 +500,15 @@ describe("Home Hero Clean Code Demo, Brand Lockup & Visual Showcase", () => {
       `);
       expect(z3OverrideRes.errorMsg).toBeNull();
       expect(z3OverrideRes.logs).toEqual(["Sat"]);
-      expect(setZ3AssetsSpy).not.toHaveBeenCalled();
+      expect(registerZ3SolverSpy).not.toHaveBeenCalled();
       expect(loadZ3Spy).toHaveBeenCalledWith({
         z3JsUrl: "https://cdn.example/z3-built.js",
         z3WasmUrl: "https://cdn.example/z3-built.wasm",
       });
     } finally {
-      setZ3AssetsSpy.mockRestore();
+      registerZ3SolverSpy.mockRestore();
       loadZ3Spy.mockRestore();
+      z3Mod.registerZ3Solver();
       z3Mod.resetZ3LoaderCache();
       resetSnippetRunnerStateForTests();
     }

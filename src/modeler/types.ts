@@ -104,6 +104,16 @@ export interface SolveOptions {
   absoluteGap?: number;
   wasmUrl?: string;
   /**
+   * Browser URL to the `z3-built.js` asset from `z3-solver` (required in browser environments when
+   * not already configured via `registerZ3Solver({ z3JsUrl, z3WasmUrl })`).
+   */
+  z3JsUrl?: string;
+  /**
+   * Browser URL to the `z3-built.wasm` asset from `z3-solver` (required in browser environments
+   * when not already configured via `registerZ3Solver({ z3JsUrl, z3WasmUrl })`).
+   */
+  z3WasmUrl?: string;
+  /**
    * Run HiGHS or Pumpkin inside a browser Web Worker to keep the UI responsive (default: `false`,
    * running on the calling thread). Heavy MIP/CP models block the browser UI thread unless `{ useWorker: true }` is passed.
    */

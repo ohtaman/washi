@@ -66,6 +66,23 @@ const Z3_ALLOWED_OPTIONS = new Set<string>([
   "z3WasmUrl",
 ]);
 
+function mergeDefinedOptions(
+  defaults?: SolverOptions,
+  overrides?: SolverOptions
+): SolverOptions | undefined {
+  if (!defaults && !overrides) return undefined;
+  const merged: Record<string, unknown> = {};
+  for (const source of [defaults, overrides]) {
+    if (!source) continue;
+    for (const [key, val] of Object.entries(source)) {
+      if (val !== undefined) {
+        setOwnProperty(merged, key, val);
+      }
+    }
+  }
+  return Object.keys(merged).length > 0 ? (merged as SolverOptions) : {};
+}
+
 function validateZ3Options(options: SolverOptions & Record<string, any> = {}): void {
   if (options.relax !== undefined) {
     if (typeof options.relax !== "boolean") {
@@ -631,7 +648,7 @@ export class Z3Solver implements Solver {
         `Solver "${this.name}" does not support primal initial values (initialValue). Please use a solver with warm-start support such as HiGHS or Pumpkin.`
       );
     }
-    const mergedOptions: SolverOptions = { ...this.options, ...options };
+    const mergedOptions: SolverOptions = mergeDefinedOptions(this.options, options) ?? {};
     validateZ3Options(mergedOptions);
     if (mergedOptions.signal?.aborted) {
       return {
@@ -770,7 +787,7 @@ export class Z3Solver implements Solver {
   ): Promise<SolverResult> {
     const hasExplicitLpResult = isLpExportResult(lpResultOrOptions);
     const options: SolverOptions = (hasExplicitLpResult ? maybeOptions : lpResultOrOptions) ?? {};
-    const mergedOptions: SolverOptions = { ...this.options, ...options };
+    const mergedOptions: SolverOptions = mergeDefinedOptions(this.options, options) ?? {};
 
     if (modelData?.variables?.some((v: Var) => v.initialValue !== undefined)) {
       throw new Error(
@@ -1070,11 +1087,25 @@ export class Z3Solver implements Solver {
   }
 }
 
+let registeredZ3Defaults: SolverOptions | undefined;
+
 /**
- * Register Z3 solver into global solver registry
+ * Register Z3 solver into global solver registry.
+ * Pass default options such as `{ z3JsUrl, z3WasmUrl }` to configure browser Z3 asset URLs.
  */
-export function registerZ3Solver(): void {
-  registerSolver("z3", (options) => new Z3Solver(options));
+export function registerZ3Solver(defaultOptions?: SolverOptions): void {
+  if (defaultOptions !== undefined) {
+    validateZ3Options(defaultOptions);
+  }
+  const nextDefaults = defaultOptions ? mergeDefinedOptions(undefined, defaultOptions) : undefined;
+  if (
+    registeredZ3Defaults?.z3JsUrl !== nextDefaults?.z3JsUrl ||
+    registeredZ3Defaults?.z3WasmUrl !== nextDefaults?.z3WasmUrl
+  ) {
+    resetZ3LoaderCache();
+  }
+  registeredZ3Defaults = nextDefaults;
+  registerSolver("z3", (options) => new Z3Solver(mergeDefinedOptions(registeredZ3Defaults, options)));
 }
 
 // Auto-register so 'z3' is instantly available when importing this module

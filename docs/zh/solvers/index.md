@@ -10,7 +10,7 @@ WaSHI 采用可插拔的求解器架构。使用统一的代数建模 API 编写
 | :--- | :--- | :--- | :--- | :--- |
 | **[HiGHS](./highs.md)** | **MIT** | **LP, MIP, 凸 QP**（连续、整数、布尔） | 生产环境优化、运筹规划、凸 QP 投资组合优化 | **内置默认**（零额外依赖、无需导入；专属 API 位于 `@ohtaman/washi/solvers/highs`） |
 | **[Pumpkin](./pumpkin.md)** | **MIT** | **CP、命题逻辑**（仅支持有界整数与布尔变量；不支持 `Continuous`） | 非重叠调度、CP 全局约束、离散模型 `unsatCore` | **内置**（`{ solver: "pumpkin" }`，零额外依赖、无需导入；专属 API 位于 `@ohtaman/washi/solvers/pumpkin`） |
-| **[Z3](./z3.md)**（基于 `z3-solver`） | **MIT** | **SMT、SAT、LP/MIP**（连续、整数、布尔） | 含连续变量或小数系数的逻辑规则、连续/整数混合模型的冲突诊断（`unsatCore`） | **可选 peer 插件**（`@ohtaman/washi/solvers/z3`，需安装 `z3-solver`）；浏览器端需要安全上下文（`HTTPS`/`localhost`）和 `COOP`/`COEP` 响应头 |
+| **[Z3](./z3.md)**（基于 `z3-solver`） | **MIT** | **SMT、SAT、LP/MIP**（连续、整数、布尔） | 含连续变量或小数系数的逻辑规则、连续/整数混合模型的冲突诊断（`unsatCore`） | **可选 peer 插件**（`@ohtaman/washi/solvers/z3`，需安装 `z3-solver`）；浏览器端需要安全上下文（`HTTPS`/`localhost`）、`COOP`/`COEP` 响应头，并通过 `registerZ3Solver({ z3JsUrl, z3WasmUrl })` 配置资源 URL |
 | **[GLPK](./glpk.md)**（基于 `glpk.js`） | **GPL-3.0** | **LP, MIP**（连续、整数） | 学术基准测试、既有 GLPK 模型兼容性验证 | **可选 peer 插件**（`@ohtaman/washi/solvers/glpk`，需安装 `glpk.js`，注意 GPL-3.0 协议） |
 | **Mock**（`MockSolver`） | **MIT** | *任意*（固定响应桩） | 不加载 WebAssembly 的高速 CI 单元测试 | **内置**（`solver: "mock"` 或 `new MockSolver(...)`） |
 

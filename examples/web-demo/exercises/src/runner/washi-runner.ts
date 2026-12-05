@@ -13,7 +13,6 @@ import { GLPKSolver, registerGLPKSolver } from "../../../../../src/modeler/solve
 import {
   Z3Solver,
   registerZ3Solver,
-  setZ3Assets,
 } from "../../../../../src/modeler/solvers/z3.js";
 import { transpileExerciseTsToJs } from "./ts-transpile.js";
 
@@ -72,9 +71,9 @@ export function configureWashiExerciseWasmUrls(
   wasmConfigured = true;
   setHighsWasmUrl(urls.highsWasmUrl);
   setPumpkinWasmUrl(urls.pumpkinWasmUrl);
-  setZ3Assets({
-    jsUrl: urls.z3JsUrl,
-    wasmUrl: urls.z3WasmUrl,
+  registerZ3Solver({
+    z3JsUrl: urls.z3JsUrl,
+    z3WasmUrl: urls.z3WasmUrl,
   });
 }
 

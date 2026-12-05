@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { createServer } from "node:http";
-import { build } from "vite";
+import { build, createServer as createViteDevServer } from "vite";
 import webpack from "webpack";
 import { checkBrowserRegressions } from "./check-browser-regressions.mjs";
 
@@ -201,14 +201,68 @@ async function runtime(root, entry, esm, base = "/factory/") {
   }
 }
 
-async function testZ3WorkerErrorAndRecovery(browserRoot) {
+async function preparePeerBrowserAssets(fixtureDir) {
+  const peerRoot = path.join(fixtureDir, "peer-esm");
+  await mkdir(peerRoot, { recursive: true });
+  await cp(
+    path.join(fixtureDir, "node_modules/glpk.js/dist/index.js"),
+    path.join(peerRoot, "glpk.js")
+  );
+  await cp(
+    path.join(fixtureDir, "node_modules/z3-solver/build/z3-built.js"),
+    path.join(peerRoot, "z3-built.js")
+  );
+  await cp(
+    path.join(fixtureDir, "node_modules/z3-solver/build/z3-built.wasm"),
+    path.join(peerRoot, "z3-built.wasm")
+  );
+  const z3Entry = path.join(peerRoot, "_z3-entry.mjs");
+  await writeFile(
+    z3Entry,
+    [
+      'import * as z3Browser from "../node_modules/z3-solver/build/browser.js";',
+      'import * as z3Kill from "../node_modules/z3-solver/build/kill-threads.js";',
+      "const init = z3Browser.init ?? z3Browser.default?.init;",
+      "const killThreads = z3Kill.killThreads ?? z3Kill.default?.killThreads;",
+      "export { init, killThreads };",
+      "export default { ...(z3Browser.default ?? z3Browser), init, killThreads };",
+    ].join("\n")
+  );
+  await build({
+    root: peerRoot,
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      outDir: peerRoot,
+      emptyOutDir: false,
+      lib: {
+        entry: z3Entry,
+        formats: ["es"],
+        fileName: () => "z3-solver.js",
+      },
+      rollupOptions: {
+        output: { codeSplitting: false },
+      },
+    },
+  });
+  return peerRoot;
+}
+
+async function testZ3WorkerErrorAndRecovery(browserRoot, peerRoot) {
   const origin = "http://distribution.test";
   const base = "/factory/";
+  const peerBase = "/peer/";
   const entryUrl = `${origin}${base}washi.js`;
   const z3Url = `${origin}${base}solvers/z3.js`;
+  const peerZ3ModuleUrl = `${origin}${peerBase}z3-solver.js`;
+  const peerZ3JsUrl = `${origin}${peerBase}z3-built.js`;
+  const peerZ3WasmUrl = `${origin}${peerBase}z3-built.wasm`;
   const resolveFile = (url) => {
     const parsed = new URL(url, entryUrl);
     assert.equal(parsed.origin, origin, `unexpected external request: ${url}`);
+    if (parsed.pathname.startsWith(peerBase)) {
+      return path.join(peerRoot, parsed.pathname.slice(peerBase.length));
+    }
     assert(parsed.pathname.startsWith(base));
     return path.join(browserRoot, parsed.pathname.slice(base.length));
   };
@@ -292,14 +346,25 @@ async function testZ3WorkerErrorAndRecovery(browserRoot) {
       };
     }
     const modules = new Map();
+    const resolveSpecToUrl = (specifier, referrerUrl) => {
+      if (specifier === "z3-solver") {
+        return peerZ3ModuleUrl;
+      }
+      return new URL(specifier, referrerUrl).href;
+    };
     async function getModule(moduleUrl) {
       if (!modules.has(moduleUrl)) modules.set(moduleUrl, (async () => {
         const mod = new vm.SourceTextModule(await readFile(resolveFile(moduleUrl), "utf8"), {
           context, identifier: moduleUrl,
           initializeImportMeta(meta) { meta.url = moduleUrl; },
+          importModuleDynamically: async (specifier, referrer) => {
+            const child = await getModule(resolveSpecToUrl(specifier, referrer.identifier));
+            await child.evaluate();
+            return child;
+          },
         });
         await mod.link((specifier, referrer) => {
-          return getModule(new URL(specifier, referrer.identifier).href);
+          return getModule(resolveSpecToUrl(specifier, referrer.identifier));
         });
         return mod;
       })());
@@ -312,7 +377,7 @@ async function testZ3WorkerErrorAndRecovery(browserRoot) {
   const context = await makeContext(entryUrl);
   const washiMod = await context.loadModule(entryUrl);
   context.Model = washiMod.Model;
-  await context.loadModule(z3Url);
+  const z3Mod = await context.loadModule(z3Url);
 
   const runCheck = () => vm.runInContext(`
     (async () => {
@@ -322,6 +387,20 @@ async function testZ3WorkerErrorAndRecovery(browserRoot) {
       return await m.check();
     })()
   `, context);
+
+  // Without registerZ3Solver({ z3JsUrl, z3WasmUrl }), browser Z3 must fail fast with actionable instructions
+  await assert.rejects(timeout(runCheck()), (err) => {
+    assert(
+      err.message.includes("z3JsUrl") &&
+        err.message.includes("z3WasmUrl") &&
+        err.message.includes("registerZ3Solver"),
+      `Expected missing Z3 URL error, got: ${err.message}`
+    );
+    return true;
+  });
+  console.log("PASS Z3 browser unconfigured: throws actionable error naming z3JsUrl, z3WasmUrl, and registerZ3Solver");
+
+  z3Mod.registerZ3Solver({ z3JsUrl: peerZ3JsUrl, z3WasmUrl: peerZ3WasmUrl });
 
   const unhandled = [];
   const onUnhandled = (reason) => unhandled.push(reason);
@@ -354,7 +433,6 @@ async function testZ3WorkerErrorAndRecovery(browserRoot) {
     console.log("PASS Z3 worker error: subsequent check() retry executes without asyncMutex deadlock");
 
     // 4. Verify killZ3Threads cleanup does not trigger unhandled promise rejections
-    const z3Mod = await context.loadModule(z3Url);
     if (typeof z3Mod.killZ3Threads === "function") {
       await z3Mod.killZ3Threads();
     }
@@ -739,8 +817,33 @@ try {
   assert.equal(typeof pumpkinSubpath.setPumpkinWasmUrl, "function");
   console.log("PASS npm tarball: Pumpkin solves and extracts unsatCore out of the box in Node.js without extra imports or peer dependencies");
 
+  // Verify optional GLPK & Z3 binaries are unbundled in dist/lib & dist/browser and zero removed entries exist
+  for (const removedRel of [
+    "dist/lib/solvers/z3-assets.js",
+    "dist/lib/solvers/z3-built.js",
+    "dist/lib/solvers/z3-built.wasm",
+    "dist/browser/solvers/z3-built.js",
+    "dist/browser/solvers/z3-built.wasm",
+    "dist/browser/solvers/glpk.min.js",
+    "dist/browser/solvers/z3.min.js",
+  ]) {
+    assert(!existsSync(path.join(packageRoot, removedRel)), `Unbundled artifact ${removedRel} must not exist in npm tarball`);
+    assert(!packedPaths.includes(removedRel), `Unbundled artifact ${removedRel} must not be packed in npm tarball`);
+  }
+  const packedBrowserGlpk = await readFile(path.join(packageRoot, "dist/browser/solvers/glpk.js"), "utf8");
+  assert(packedBrowserGlpk.length < 50_000, `Expected thin unbundled dist/browser/solvers/glpk.js wrapper, got ${packedBrowserGlpk.length} bytes`);
+  assert(packedBrowserGlpk.includes("glpk.js") && !packedBrowserGlpk.includes("glpk.js/node"), "dist/browser/solvers/glpk.js must keep glpk.js external and exclude glpk.js/node");
+  const packedBrowserZ3 = await readFile(path.join(packageRoot, "dist/browser/solvers/z3.js"), "utf8");
+  assert(packedBrowserZ3.length < 80_000, `Expected thin unbundled dist/browser/solvers/z3.js wrapper, got ${packedBrowserZ3.length} bytes`);
+  assert(packedBrowserZ3.includes("z3-solver") && !packedBrowserZ3.includes("setZ3Assets"), "dist/browser/solvers/z3.js must keep z3-solver external and drop setZ3Assets");
+  const z3Subpath = await import(new URL(`file://${packageRoot}/dist/lib/solvers/z3.js`));
+  assert.equal(typeof z3Subpath.registerZ3Solver, "function");
+  assert.equal(z3Subpath.setZ3Assets, undefined);
+  console.log("PASS npm tarball: GLPK and Z3 binaries unbundled, removed assets absent, and registerZ3Solver exported");
+
   // Install optional peers in fixture to test remaining solver plugins in Node.js
   npm(["install", "--ignore-scripts", "glpk.js", "z3-solver"], fixture);
+  const peerRoot = await preparePeerBrowserAssets(fixture);
 
   // Test GLPK plugin in Node.js
   await import(new URL(`file://${packageRoot}/dist/lib/solvers/glpk.js`));
@@ -766,7 +869,30 @@ try {
   await writeFile(path.join(fixture, "index.html"), '<script type="module" src="./main.js"></script>');
   await writeFile(
     path.join(fixture, "main.js"),
-    `import { Model, maximize } from '@ohtaman/washi';\nimport '@ohtaman/washi/solvers/glpk';\nimport '@ohtaman/washi/solvers/z3';\n${source}`
+    [
+      `import { Model, maximize } from '@ohtaman/washi';`,
+      `import '@ohtaman/washi/solvers/glpk';`,
+      `import { registerZ3Solver } from '@ohtaman/washi/solvers/z3';`,
+      `registerZ3Solver({`,
+      `  z3JsUrl: new URL('z3-solver/build/z3-built.js', import.meta.url).href,`,
+      `  z3WasmUrl: new URL('z3-solver/build/z3-built.wasm', import.meta.url).href,`,
+      `});`,
+      source,
+      `window.runGlpkCheck = async () => {`,
+      `  const gm = new Model('GlpkBundler', { solver: 'glpk' });`,
+      `  const gx = gm.integer('gx', { lb: 0, ub: 7 });`,
+      `  gm.objective(maximize(gx.mul(4)));`,
+      `  const status = await gm.solve();`,
+      `  return { status, objective: gm.objectiveValue, gx: gx.value };`,
+      `};`,
+      `window.runZ3Check = async () => {`,
+      `  const zm = new Model('Z3Bundler', { solver: 'z3' });`,
+      `  const za = zm.bool('za');`,
+      `  zm.constraint(za);`,
+      `  const res = await zm.check();`,
+      `  return { status: res.status, za: res.values.za };`,
+      `};`,
+    ].join("\n")
   );
   const viteRoot = path.join(fixture, "vite-output");
   await build({ root: fixture, configFile: false, base: "./", logLevel: "warn", build: { outDir: viteRoot } });
@@ -813,7 +939,7 @@ try {
   await runtime(path.join(packageRoot, "dist/browser"), "washi.js", true, "/");
   await runtime(path.join(packageRoot, "dist/browser"), "washi.min.js", false, "/");
 
-  await testZ3WorkerErrorAndRecovery(path.join(packageRoot, "dist/browser"));
+  await testZ3WorkerErrorAndRecovery(path.join(packageRoot, "dist/browser"), peerRoot);
   await testInlineWasmAndFetchFreeVm(packageRoot);
 
   if (process.env.RUN_DISTRIBUTION_BROWSER === "1") {
@@ -840,11 +966,61 @@ try {
       servers.push(server);
       return `http://127.0.0.1:${server.address().port}`;
     }
+    let viteDevServer = null;
     try {
       const cdn = await serve(path.join(packageRoot, "dist/browser"));
       const cdnIsolated = await serve(path.join(packageRoot, "dist/browser"), true);
       const libCdn = await serve(path.join(packageRoot, "dist/lib"));
+      const peerCdn = await serve(peerRoot, true);
       await mkdir(path.join(fixture, "pages"));
+
+      // Verify consumer Vite dev (without optimizeDeps.exclude), Vite build, and Webpack 5 build solve HiGHS, GLPK, and Z3 in Chromium
+      viteDevServer = await createViteDevServer({
+        root: fixture,
+        configFile: false,
+        logLevel: "silent",
+        server: {
+          host: "127.0.0.1",
+          port: 0,
+          strictPort: false,
+          headers: {
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp",
+          },
+        },
+      });
+      await viteDevServer.listen();
+      const viteDevOrigin = `http://127.0.0.1:${viteDevServer.httpServer.address().port}`;
+      await writeFile(path.join(webpackRoot, "index.html"), '<script src="./app.js"></script>');
+      for (const [bundlerLabel, bundlerOrigin] of [
+        ["vite dev (no optimizeDeps.exclude)", viteDevOrigin],
+        ["vite build", await serve(viteRoot, true)],
+        ["webpack build", await serve(webpackRoot, true)],
+      ]) {
+        const bundlerCtx = await browser.newContext();
+        const bundlerPage = await bundlerCtx.newPage();
+        const bundlerErrors = [];
+        bundlerPage.on("pageerror", (err) => bundlerErrors.push(err.message));
+        await bundlerPage.goto(`${bundlerOrigin}/index.html`);
+        await bundlerPage.waitForFunction(
+          () => typeof window.runGlpkCheck === "function" && typeof window.runZ3Check === "function",
+          { timeout: 30_000 }
+        );
+        const bundlerOutcome = await timeout(
+          bundlerPage.evaluate(async () => ({
+            hi: await window.runPlan(true, true),
+            glpk: await window.runGlpkCheck(),
+            z3: await window.runZ3Check(),
+          })),
+          30_000
+        );
+        assert.deepEqual(bundlerErrors, [], `${bundlerLabel} unexpected pageerrors: ${bundlerErrors.join("; ")}`);
+        assert.deepEqual(bundlerOutcome.hi, expected);
+        assert.deepEqual(bundlerOutcome.glpk, { status: "Optimal", objective: 28, gx: 7 });
+        assert.deepEqual(bundlerOutcome.z3, { status: "Sat", za: true });
+        await bundlerCtx.close();
+        console.log(`PASS Chromium: ${bundlerLabel} solves HiGHS, GLPK, and Z3 (via registerZ3Solver + import.meta.url)`);
+      }
       const cases = [
         ["vite", viteRoot, null], ["webpack", webpackRoot, null],
         ["esm", path.join(fixture, "pages"), `<script type="module">import {Model, maximize} from '${cdn}/factory/washi.js';${source}</script>`],
@@ -1068,10 +1244,13 @@ try {
       assert.deepEqual(sbBlocked, []);
       await sbCtx.close();
 
-      // Test GLPK ESM and IIFE in Chromium
-      const glpkSource = `
+      // Test GLPK ESM via Import Map in Chromium
+      const glpkPage = `<script type="importmap">${JSON.stringify({
+        imports: { "glpk.js": `${peerCdn}/factory/glpk.js` },
+      })}</script><script type="module">
+        import { Model, maximize } from '${cdn}/factory/washi.js';
+        import '${cdn}/factory/solvers/glpk.js';
         window.runGlpk = async () => {
-          const { Model, maximize } = window.Washi || await import('${cdn}/factory/washi.js');
           const m = new Model({ solver: 'glpk' });
           const x = m.integer('x', { lb: 0 });
           m.objective(maximize(x.mul(10)));
@@ -1079,30 +1258,30 @@ try {
           const status = await m.solve();
           return { status, x: x.value, objective: m.objectiveValue };
         };
-      `;
-      const glpkCases = [
-        ["glpk-esm", path.join(fixture, "pages"), `<script type="module">import '${cdn}/factory/solvers/glpk.js';${glpkSource}</script>`],
-        ["glpk-iife", path.join(fixture, "pages"), `<script src="${cdn}/factory/washi.min.js"></script><script src="${cdn}/factory/solvers/glpk.min.js"></script><script>${glpkSource}</script>`],
-      ];
-      for (const [name, root, content] of glpkCases) {
-        await writeFile(path.join(root, `${name}.html`), content);
-        const site = await serve(root);
-        const context = await browser.newContext();
-        const page = await context.newPage();
-        await page.goto(`${site}/${name}.html`);
-        await page.waitForFunction(() => typeof window.runGlpk === "function");
-        const res = await timeout(page.evaluate(() => window.runGlpk()));
-        assert.equal(res.status, "Optimal");
-        assert.equal(res.objective, 50);
-        assert.equal(res.x, 5);
-        await context.close();
-        console.log(`PASS Chromium: ${name} (GLPK plugin solve)`);
-      }
+      </script>`;
+      await writeFile(path.join(fixture, "pages", "glpk-esm.html"), glpkPage);
+      const glpkSite = await serve(path.join(fixture, "pages"));
+      const glpkCtx = await browser.newContext();
+      const glpkBrowserPage = await glpkCtx.newPage();
+      await glpkBrowserPage.goto(`${glpkSite}/glpk-esm.html`);
+      await glpkBrowserPage.waitForFunction(() => typeof window.runGlpk === "function");
+      const glpkRes = await timeout(glpkBrowserPage.evaluate(() => window.runGlpk()));
+      assert.equal(glpkRes.status, "Optimal");
+      assert.equal(glpkRes.objective, 50);
+      assert.equal(glpkRes.x, 5);
+      await glpkCtx.close();
+      console.log("PASS Chromium: glpk-esm (unbundled peer via Import Map)");
 
       // Test Z3 browser environment requirement (throws error when crossOriginIsolated is false)
-      const z3MissingPage = `<script type="module">
+      const z3MissingPage = `<script type="importmap">${JSON.stringify({
+        imports: { "z3-solver": `${peerCdn}/factory/z3-solver.js` },
+      })}</script><script type="module">
         import { Model } from '${cdn}/factory/washi.js';
-        import '${cdn}/factory/solvers/z3.js';
+        import { registerZ3Solver } from '${cdn}/factory/solvers/z3.js';
+        registerZ3Solver({
+          z3JsUrl: '${peerCdn}/factory/z3-built.js',
+          z3WasmUrl: '${peerCdn}/factory/z3-built.wasm',
+        });
         window.runZ3 = async () => {
           const m = new Model({ solver: 'z3' });
           return await m.check();
@@ -1224,10 +1403,29 @@ try {
       await z3Ctx1.close();
       console.log("PASS Chromium: Z3 rejects when Cross-Origin-Isolation headers are missing");
 
-      // Test Z3 browser solve with COOP / COEP headers enabled (using default asset URLs)
-      const z3IsolatedPage = `<script type="module">
+      // Test Z3 browser error when crossOriginIsolated is true but asset URLs are not configured
+      const z3UnconfiguredPage = `<script type="importmap">${JSON.stringify({
+        imports: { "z3-solver": `${peerCdn}/factory/z3-solver.js` },
+      })}</script><script type="module">
         import { Model } from '${cdnIsolated}/factory/washi.js';
         import '${cdnIsolated}/factory/solvers/z3.js';
+        window.runZ3 = async () => {
+          const m = new Model({ solver: 'z3' });
+          return await m.check();
+        };
+      </script>`;
+      await writeFile(path.join(fixture, "pages", "z3-unconfigured.html"), z3UnconfiguredPage);
+
+      // Test Z3 browser solve with COOP / COEP headers enabled and explicit cross-origin CDN asset URLs
+      const z3IsolatedPage = `<script type="importmap">${JSON.stringify({
+        imports: { "z3-solver": `${peerCdn}/factory/z3-solver.js` },
+      })}</script><script type="module">
+        import { Model } from '${cdnIsolated}/factory/washi.js';
+        import { registerZ3Solver } from '${cdnIsolated}/factory/solvers/z3.js';
+        registerZ3Solver({
+          z3JsUrl: '${peerCdn}/factory/z3-built.js',
+          z3WasmUrl: '${peerCdn}/factory/z3-built.wasm',
+        });
         window.runZ3 = async () => {
           const m = new Model({ solver: 'z3' });
           const a = m.bool('a');
@@ -1237,6 +1435,23 @@ try {
       </script>`;
       await writeFile(path.join(fixture, "pages", "z3-isolated.html"), z3IsolatedPage);
       const isolatedSite = await serve(path.join(fixture, "pages"), true);
+      const z3UnconfiguredCtx = await browser.newContext();
+      const z3UnconfiguredBrowserPage = await z3UnconfiguredCtx.newPage();
+      await z3UnconfiguredBrowserPage.goto(`${isolatedSite}/z3-unconfigured.html`);
+      await z3UnconfiguredBrowserPage.waitForFunction(() => typeof window.runZ3 === "function");
+      const unconfiguredErr = await z3UnconfiguredBrowserPage.evaluate(async () => {
+        try { await window.runZ3(); return null; } catch (e) { return e.message; }
+      });
+      assert(
+        unconfiguredErr &&
+          unconfiguredErr.includes("z3JsUrl") &&
+          unconfiguredErr.includes("z3WasmUrl") &&
+          unconfiguredErr.includes("registerZ3Solver"),
+        unconfiguredErr
+      );
+      await z3UnconfiguredCtx.close();
+      console.log("PASS Chromium: Z3 throws actionable error when z3JsUrl/z3WasmUrl are omitted");
+
       const z3Ctx2 = await browser.newContext();
       const z3Page2 = await z3Ctx2.newPage();
       await z3Page2.goto(`${isolatedSite}/z3-isolated.html`);
@@ -1245,9 +1460,15 @@ try {
       assert.equal(z3Res.status, "Sat");
       assert.equal(z3Res.values.a, true);
       await z3Ctx2.close();
-      console.log("PASS Chromium: Z3 solves SMT check under Cross-Origin-Isolation");
+      console.log("PASS Chromium: Z3 solves SMT check under Cross-Origin-Isolation with cross-origin peer assets");
 
-      await checkBrowserRegressions({ browser, serve, fixture, browserRoot: path.join(packageRoot, "dist/browser") });
+      await checkBrowserRegressions({
+        browser,
+        serve,
+        fixture,
+        browserRoot: path.join(packageRoot, "dist/browser"),
+        peerAssets: peerCdn,
+      });
 
       // Test real Chromium strict CSP across ESM and Classic <script> (with and without Workers/Blob URLs)
       const cspRunnerFn = `async (washiApi, workerModes) => {
@@ -1513,6 +1734,9 @@ try {
 
     } finally {
       await browser.close();
+      if (viteDevServer) {
+        await viteDevServer.close();
+      }
       await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
     }
   } else console.log("Browser/CORS checks not run; set RUN_DISTRIBUTION_BROWSER=1 with Playwright Chromium installed.");

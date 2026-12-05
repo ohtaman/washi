@@ -41,10 +41,10 @@ SOFTWARE.
 
 ---
 
-## 2. Z3 Theorem Prover (Optional Solver)
+## 2. Z3 Theorem Prover (Optional Peer Dependency)
 
 - **Role**: SMT Logic & Unsatisfiable Core Diagnosis Engine (WebAssembly)
-- **Package**: [`z3-solver`](https://www.npmjs.com/package/z3-solver)
+- **Package**: [`z3-solver`](https://www.npmjs.com/package/z3-solver) *(unbundled optional peer dependency; not shipped inside `@ohtaman/washi`)*
 - **License**: **MIT License**
 - **Upstream Repository**: [Z3Prover/z3](https://github.com/Z3Prover/z3)
 
@@ -66,10 +66,10 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## 3. GLPK / glpk.js (Optional Solver Plugin)
 
 - **Role**: Optional Linear Programming Solver
-- **Package**: [`glpk.js`](https://www.npmjs.com/package/glpk.js)
+- **Package**: [`glpk.js`](https://www.npmjs.com/package/glpk.js) *(unbundled optional peer dependency; never statically or dynamically bundled inside `@ohtaman/washi`)*
 - **License**: **GNU General Public License v3.0 (GPL-3.0)**
 - **Upstream Repository**: [jvail/glpk.js](https://github.com/jvail/glpk.js)
-- **Notice**: WaSHI isolates GLPK support into an optional subpath export (`@ohtaman/washi/solvers/glpk`). It is loaded dynamically only when explicitly opted in by the user. If your application requires a strictly permissive license (e.g., proprietary enterprise deployments), stick to the default **HiGHS** (MIT), bundled **Pumpkin** (MIT), or **Z3** (MIT) engines.
+- **Notice**: WaSHI isolates GLPK support into an unbundled adapter (`@ohtaman/washi/solvers/glpk`). It loads user-installed `glpk.js` dynamically only when explicitly imported. If your application requires a strictly permissive license (e.g., proprietary enterprise deployments), stick to the default **HiGHS** (MIT), bundled **Pumpkin** (MIT), or optional **Z3** (MIT) engines.
 
 ```text
 GNU GENERAL PUBLIC LICENSE

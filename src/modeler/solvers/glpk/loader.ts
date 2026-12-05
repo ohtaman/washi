@@ -1,6 +1,6 @@
 /**
- * Loader for GLPK (GNU Linear Programming Kit) WebAssembly / JS engine.
- * Supports both Node.js (glpk.js/node) and modern browsers (glpk.js worker).
+ * Loader for the optional GLPK (GNU Linear Programming Kit) `glpk.js` peer dependency.
+ * Supports both Node.js (`glpk.js/node`) and browsers (`glpk.js`).
  */
 
 type GlpkInstance = any;

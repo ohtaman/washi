@@ -213,8 +213,6 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 
 <!-- Script 标签 / CodePen (挂载全局变量 Washi，同时包含 HiGHS 与 Pumpkin) -->
 <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<!-- 可选求解器插件脚本（自动注册到 window.Washi）： -->
-<!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
 ```
 
 > [!TIP]

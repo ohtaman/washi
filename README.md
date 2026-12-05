@@ -213,8 +213,6 @@ console.log(res.conflicts);  // HiGHS: ["rush_required"]
 
 <!-- Classic Script / CodePen (exposes global Washi with both HiGHS and Pumpkin) -->
 <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/washi.min.js"></script>
-<!-- Optional solver plugin scripts (auto-register on window.Washi): -->
-<!-- <script src="https://cdn.jsdelivr.net/npm/@ohtaman/washi/dist/browser/solvers/glpk.min.js"></script> -->
 ```
 
 > [!TIP]

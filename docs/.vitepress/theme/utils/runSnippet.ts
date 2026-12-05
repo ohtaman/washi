@@ -308,14 +308,19 @@ export async function runWashiSnippet(
               : typeof self !== "undefined" && self.location?.origin && self.location.origin !== "null"
                 ? self.location.origin
                 : null);
-          if (browserOrigin && !z3AssetsConfigured && !hasExplicitZ3Urls) {
-            z3Mod.setZ3Assets({
-              jsUrl: new URL("/solvers/z3-built.js", browserOrigin).href,
-              wasmUrl: new URL("/solvers/z3-built.wasm", browserOrigin).href,
-            });
-            z3AssetsConfigured = true;
+          if (browserOrigin && !hasExplicitZ3Urls) {
+            const z3JsUrl = new URL("/solvers/z3-built.js", browserOrigin).href;
+            const z3WasmUrl = new URL("/solvers/z3-built.wasm", browserOrigin).href;
+            if (!z3AssetsConfigured) {
+              z3Mod.registerZ3Solver({ z3JsUrl, z3WasmUrl });
+              z3AssetsConfigured = true;
+            }
+            await measureSolverLoad(() =>
+              z3Mod.loadZ3({ ...solveOptions, z3JsUrl, z3WasmUrl })
+            );
+          } else {
+            await measureSolverLoad(() => z3Mod.loadZ3(solveOptions));
           }
-          await measureSolverLoad(() => z3Mod.loadZ3(solveOptions));
         }
       } else if (solverName === "glpk") {
         const glpkMod =

@@ -120,9 +120,10 @@ GitHub Pages 等平台不允许直接修改 HTTP 响应头。您可以使用 **`
 
 ## WaSHI 的运行时检测
 
-在浏览器中初始化 Z3 前，WaSHI 会按顺序校验两项前提条件：
+在浏览器中初始化 Z3 前，WaSHI 会按顺序校验以下前提条件：
 
 | 检测项 | 失败条件 | 行为 |
 | --- | --- | --- |
 | **安全上下文** | `!window.isSecureContext` 且主机名非 `localhost` / `127.0.0.1` / `[::1]` | `solve()` 与 `check()` 返回的 Promise 会立即 reject，并提示需要 HTTPS 或 `localhost`。 |
 | **跨源隔离** | `SharedArrayBuffer` 不可用或 `window.crossOriginIsolated !== true` | `solve()` 与 `check()` 返回的 Promise 会立即 reject，列出所需的 `COOP` 与 `COEP` 响应头，而不会静默挂起。 |
+| **浏览器资源 URL** | 未通过 `registerZ3Solver()` 或单次调用选项配置 `z3JsUrl` / `z3WasmUrl` | `solve()` 与 `check()` 返回的 Promise 会立即 reject，并附上打包工具与 CDN 的配置示例（参见 [Z3 指南](../solvers/z3.md)）。 |
