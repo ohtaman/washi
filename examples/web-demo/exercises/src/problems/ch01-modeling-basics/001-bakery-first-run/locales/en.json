@@ -1,6 +1,8 @@
 {
   "title": "#001. Bakery Production LP",
   "subtitle": "Maximize profit with two continuous decision variables and two <= resource limits.",
+  "learningGoal": "Formulate continuous decision variables, <= resource constraints, and a linear maximization objective.",
+  "takeaway": "You can model a basic two-variable LP with upper-bound resource limits and maximize a linear objective.",
   "tags": [
     "LP",
     "Maximization",

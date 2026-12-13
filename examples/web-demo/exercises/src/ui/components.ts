@@ -10,6 +10,7 @@ import type {
   ChapterInfo,
   JudgeResult,
   Locale,
+  PartId,
   ProblemDefinition,
   ProblemMeta,
   RuntimeId,
@@ -233,10 +234,19 @@ function renderBookSidebarHtml(params: {
       `
       : "";
 
+  let prevSidebarPart: PartId | null = null;
   const chapterBlocksHtml = availableChapters
     .map((ch) => {
       const chProblems = problems.filter((p) => p.meta.chapter === ch.chapter);
+      const partHeadingHtml =
+        ch.part !== prevSidebarPart
+          ? `<div class="book-sidebar-part-title">${escapeHtml(strings.parts[ch.part].kicker)}: ${escapeHtml(
+              strings.parts[ch.part].title
+            )}</div>`
+          : "";
+      prevSidebarPart = ch.part;
       return `
+        ${partHeadingHtml}
         <div class="book-sidebar-group">
           <div class="book-sidebar-chapter-title">
             ${escapeHtml(strings.chapterPrefix(ch.chapter))}: ${escapeHtml(ch.title[locale])}
@@ -378,6 +388,8 @@ function renderTocRowHtml(
     .map((part) => escapeHtml(part))
     .join(" · ");
 
+  const learningGoalText = meta.learningGoal?.[locale]?.trim() ?? "";
+
   return `
     <li class="${rowClasses}" data-problem-id="${escapeHtml(meta.id)}" data-reviewed="${reviewed ? "true" : "false"}">
       <span class="toc-num">#${escapeHtml(meta.id)}</span>
@@ -390,6 +402,13 @@ function renderTocRowHtml(
           reviewed ? "" : ` <span class="toc-draft-tag">(draft)</span>`
         }
         <p class="toc-row-sub">${escapeHtml(meta.subtitle[locale])}</p>
+        ${
+          learningGoalText
+            ? `<p class="toc-row-goal"><span>${escapeHtml(strings.learning.goalLabel)}:</span> ${escapeHtml(
+                learningGoalText
+              )}</p>`
+            : ""
+        }
       </div>
       <div class="toc-row-meta">
         <span class="toc-meta-tags"><span class="toc-role${isCapstone ? " is-capstone" : ""}">${escapeHtml(roleLabel)}</span> · ${metaParts}</span>
@@ -510,11 +529,25 @@ export function renderExerciseIndexHtml(params: {
             : ""
         }
 
-        ${availableChapters
-          .map((ch) => {
-            const chProblems = problems.filter((p) => p.meta.chapter === ch.chapter);
-            const headingId = `ch${ch.chapter}-heading`;
-            return `
+        ${(() => {
+          let prevPart: PartId | null = null;
+          return availableChapters
+            .map((ch) => {
+              const chProblems = problems.filter((p) => p.meta.chapter === ch.chapter);
+              const headingId = `ch${ch.chapter}-heading`;
+              const partCopy = strings.parts[ch.part];
+              const partHeaderHtml =
+                ch.part !== prevPart
+                  ? `
+          <div class="part-header" id="part-${escapeHtml(ch.part)}">
+            <span class="part-kicker">${escapeHtml(partCopy.kicker)}</span>
+            <h2 class="part-title">${escapeHtml(partCopy.title)}</h2>
+            <p class="part-desc">${escapeHtml(partCopy.description)}</p>
+          </div>`
+                  : "";
+              prevPart = ch.part;
+              return `
+          ${partHeaderHtml}
           <section class="chapter-section" aria-labelledby="${headingId}">
             <div class="chapter-head">
               <div class="chapter-title-wrap">
@@ -529,8 +562,9 @@ export function renderExerciseIndexHtml(params: {
             </ol>
           </section>
         `;
-          })
-          .join("")}
+            })
+            .join("");
+        })()}
 
         ${
           availableChapters.length > 0
@@ -799,6 +833,13 @@ export function renderWorkspaceHtml(params: {
 
               <h1 id="ws-problem-title" class="ws-title">${escapeHtml(meta.title[locale])}</h1>
               <p class="ws-subtitle">${escapeHtml(meta.subtitle[locale])}</p>
+              ${
+                meta.learningGoal?.[locale]
+                  ? `<p class="ws-learning-goal"><strong>${escapeHtml(
+                      strings.learning.goalLabel
+                    )}:</strong> ${escapeHtml(meta.learningGoal[locale])}</p>`
+                  : ""
+              }
 
               <div class="ws-provenance-row">
                 <p class="ws-provenance" data-reviewed="${isReviewedProblem(meta) ? "true" : "false"}">${escapeHtml(renderProvenanceText(meta, strings))}</p>
@@ -878,7 +919,21 @@ export function renderWorkspaceHtml(params: {
                     ? `<p class="editorial-notice">${escapeHtml(strings.sections.editorialNotice)}</p>`
                     : ""
                 }
+                ${
+                  meta.takeaway?.[locale]
+                    ? `<div class="editorial-takeaway"><strong>${escapeHtml(
+                        strings.learning.takeawayLabel
+                      )}</strong><p>${escapeHtml(meta.takeaway[locale])}</p></div>`
+                    : ""
+                }
                 <div id="editorial-content" class="md-body editorial-body">${editorialBodyHtml}</div>
+                ${
+                  meta.interactiveWidget
+                    ? `<div id="editorial-lp2d-mount" class="lp2d-mount" data-widget="${escapeHtml(
+                        meta.interactiveWidget
+                      )}"></div>`
+                    : ""
+                }
               </div>
 
               ${
@@ -997,6 +1052,8 @@ export interface RenderedRunReport {
   lpPreview?: string | null;
   runTimeMs: number;
   nextProblemId?: string | null;
+  takeaway?: string | null;
+  hasEditorial?: boolean;
 }
 
 function verdictPillClass(status: VerdictStatus): string {
@@ -1019,15 +1076,33 @@ export function renderResultsHtml(
     report.overallStatus === "AC"
       ? `
       <div class="ac-celebration">
-        <strong>✓ ${escapeHtml(pillLabel)} (${Math.round(report.runTimeMs)} ms)</strong>
+        <div class="ac-celebration-top">
+          <strong>✓ ${escapeHtml(pillLabel)} (${Math.round(report.runTimeMs)} ms)</strong>
+          <div class="ac-celebration-actions">
+            ${
+              report.hasEditorial
+                ? `<button type="button" class="ex-btn-ghost" data-action="open-editorial">${escapeHtml(
+                    strings.learning.readEditorialBtn
+                  )}</button>`
+                : ""
+            }
+            ${
+              report.nextProblemId
+                ? `<a href="?id=${encodeURIComponent(report.nextProblemId)}&lang=${locale}" class="ex-btn-primary" data-nav-id="${escapeHtml(report.nextProblemId)}">${escapeHtml(
+                    strings.results.nextProblemBtn(report.nextProblemId)
+                  )}</a>`
+                : `<a href="?lang=${locale}" class="ex-btn-primary" data-action="home">${escapeHtml(
+                    strings.backToMap
+                  )}</a>`
+            }
+          </div>
+        </div>
         ${
-          report.nextProblemId
-            ? `<a href="?id=${encodeURIComponent(report.nextProblemId)}&lang=${locale}" class="ex-btn-primary" data-nav-id="${escapeHtml(report.nextProblemId)}">${escapeHtml(
-                strings.results.nextProblemBtn(report.nextProblemId)
-              )}</a>`
-            : `<a href="?lang=${locale}" class="ex-btn-primary" data-action="home">${escapeHtml(
-                strings.backToMap
-              )}</a>`
+          report.takeaway
+            ? `<p class="ac-takeaway"><strong>${escapeHtml(
+                strings.learning.takeawayLabel
+              )}:</strong> ${escapeHtml(report.takeaway)}</p>`
+            : ""
         }
       </div>
     `

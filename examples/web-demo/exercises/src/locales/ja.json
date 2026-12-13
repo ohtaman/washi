@@ -135,6 +135,102 @@
       "switchToDark": "ダーク",
       "switchToLight": "ライト"
     },
+    "parts": {
+      "foundations": {
+        "kicker": "第 I 部",
+        "title": "基礎・手法編",
+        "description": "LP・MIP・線形化から制約プログラミング・SMT まで、数理最適化のモデリング手法を体系的に身につけます。"
+      },
+      "practice": {
+        "kicker": "第 II 部",
+        "title": "実践・応用編",
+        "description": "学んだ手法を組み合わせて、ネットワーク・生産計画・シフト編成・不確実性・大規模分解法などの実務課題に取り組みます。"
+      }
+    },
+    "learning": {
+      "goalLabel": "学べること",
+      "takeawayLabel": "できるようになったこと",
+      "readEditorialBtn": "解説を読む"
+    },
+    "lp2dWidget": {
+      "presets": {
+        "objective-constraints": {
+          "title": "触って確認：制約が範囲を決め、目的関数が 1 点を選ぶ",
+          "subtitle": "方針の切り替えや上限スライダーで、同じ実行可能領域のどの頂点が選ばれるか確かめられます。"
+        },
+        "broken-states": {
+          "title": "触って確認：VIOLATION / UNBOUNDED / INFEASIBLE の違い",
+          "subtitle": "制約の有効・無効や最低製造数を動かして、解のステータスがどう切り替わるか観察できます。"
+        },
+        "variable-types": {
+          "title": "触って確認：連続変数・整数変数・0-1 変数の違い",
+          "subtitle": "同じ制約のまま変数の型を切り替えると、許される点と最適値がどう変わるか比べられます。"
+        }
+      },
+      "axisC": "クロワッサン c",
+      "axisL": "食パン l",
+      "legendFlour": "小麦粉上限",
+      "legendButter": "バター上限",
+      "legendMinTotal": "最低製造数",
+      "legendObjective": "目的線",
+      "goals": {
+        "max_profit": "利益最大化 (40c + 70l)",
+        "max_items": "合計数最大化 (c + l)",
+        "min_time": "作業時間最小化 (50c + 30l)"
+      },
+      "goalLabels": {
+        "groupAria": "目的関数の方針"
+      },
+      "varTypes": {
+        "continuous": "連続変数",
+        "integer": "整数変数",
+        "binary": "0-1 変数"
+      },
+      "varTypeLabels": {
+        "groupAria": "決定変数の種類"
+      },
+      "brokenPresets": {
+        "ac": "正常 (AC)",
+        "violation": "ルール漏れ (VIOLATION)",
+        "unbounded": "上限なし (UNBOUNDED)",
+        "infeasible": "矛盾 (INFEASIBLE)"
+      },
+      "brokenPresetAria": "状態プリセット",
+      "controls": {
+        "flourToggle": "小麦粉の上限を有効にする",
+        "butterToggle": "バターの上限を有効にする",
+        "minTotalToggle": "最低製造数を有効にする",
+        "flourCap": "小麦粉上限",
+        "butterCap": "バター上限",
+        "minTotal": "最低合計"
+      },
+      "statusBadges": {
+        "AC": "AC · 最適解",
+        "VIOLATION": "VIOLATION · ルール違反",
+        "UNBOUNDED": "UNBOUNDED · 非有界",
+        "INFEASIBLE": "INFEASIBLE · 解なし"
+      },
+      "readout": {
+        "solutionLabel": "ソルバー解 (c, l)",
+        "profitLabel": "利益",
+        "itemsLabel": "合計数",
+        "timeLabel": "作業時間",
+        "unboundedCoords": "解が定まりません (c, l → ∞)",
+        "infeasibleCoords": "解なし（実行可能領域が空）",
+        "unboundedCallout": "目的値 → +∞",
+        "infeasibleCallout": "実行可能領域なし",
+        "svgTitlePrefix": "2次元実行可能領域の図",
+        "violationFlour": "小麦粉 {used} > {cap}",
+        "violationButter": "バター {used} > {cap}",
+        "violationMinTotal": "合計 {total} < {min}",
+        "reasonAc": "3つのルールをすべて満たし、最適な頂点が選ばれています。",
+        "reasonViolation": "外した制約を突破しています（{details}）。",
+        "reasonUnbounded": "上限制約がないため、生産量を無限に増やせてしまいます。",
+        "reasonInfeasible": "上限と最低製造数が矛盾しており、同時に満たす点がありません。",
+        "reasonBinaryAc": "各変数が 0 か 1 に限られるため、それぞれ最大 1 までしか選べません。",
+        "reasonIntegerAc": "整数格子点に絞られるため、端数が消えて最適値がわずかに下がります。"
+      }
+    },
     "localeNames": {
       "en": "EN",
       "ja": "日本語",
@@ -143,15 +239,15 @@
   },
   "chapters": {
     "1": {
-      "title": "最適化モデリングの基礎（変数・制約・目的関数）",
+      "title": "数理最適化の基礎（変数・制約・目的関数）",
       "description": "1行修正の感覚確認から始めて、線形制約の追加、整数・0-1変数、2次元行列、多期間在庫フロー、固定費と連続量を結ぶ MIP までを段階的に身につけます。"
     },
     "2": {
-      "title": "MIP 定式化の基本定石（論理条件・Big-M・集合被覆）",
+      "title": "混合整数計画（MIP）の定番パターン（論理条件・Big-M・集合被覆）",
       "description": "半連続生産、固定費ネットワーク設計、選択・論理条件の Big-M 線形化、集合被覆・分割、多次元ナップサック、区分線形割引、容量制約付き施設配置を学びます。"
     },
     "3": {
-      "title": "線形化技巧と双対・感度分析",
+      "title": "非線形の線形化と双対・感度分析",
       "description": "ミニマックスのエピグラフ化、L1 偏差・超過ペナルティ、Charnes-Cooper 比率線形化、0-1 積の線形化、潜在価格（Shadow Price）と被約費用を学びます。"
     },
     "4": {
