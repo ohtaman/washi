@@ -231,15 +231,12 @@ describe("Quadratic Programming (QP) with HiGHS", () => {
       });
     }
 
-    it("does not misclassify plain objects with only quadTerms as QuadExpr", () => {
+    it("does not misclassify LinExpr objects with an extra quadTerms property as QuadExpr", () => {
       const m = new Model("PlainObjectGuard");
       const x = m.continuous("x", { lb: 0, ub: 10 });
-      const fakeObj = {
-        terms: new Map([[x, 7]]),
+      const fakeObj = Object.assign(x.mul(7), {
         quadTerms: new Map(),
-        constant: 0,
-        hasNonlinearTerms: () => false,
-      } as unknown as QuadExpr;
+      });
 
       const { lpString } = generateLpString({
         name: m.name,
