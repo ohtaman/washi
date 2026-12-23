@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Model, Var, Constraint, expr, minimize } from "../src/index.js";
+import { Model, Var, Constraint, QuadExpr, expr, minimize } from "../src/index.js";
 import { generateLpString } from "../src/modeler/lp-writer.js";
 import { HiGHS } from "../src/modeler/solvers/highs.js";
 
@@ -141,5 +141,116 @@ describe("Quadratic Programming (QP) with HiGHS", () => {
     expect(status).toBe("Optimal");
     expect(x.value).toBeCloseTo(10.0, 4);
     expect(m.objectiveValue).toBeCloseTo(-30.0, 4);
+  });
+
+  describe("cross-chunk QuadExpr handling in generateLpString", () => {
+    const QUAD_EXPR_BRAND = Symbol.for("washi.QuadExpr");
+
+    function cloneAcrossChunkBoundary(real: QuadExpr, mode: "branded" | "structural") {
+      const proto = mode === "branded" ? { [QUAD_EXPR_BRAND]: true } : {};
+      const cloned = Object.assign(Object.create(proto), {
+        kind: real.kind,
+        linearTerms: new Map(real.linearTerms),
+        quadTerms: new Map(real.quadTerms),
+        constant: real.constant,
+        nonlinearTerms: [...real.nonlinearTerms],
+        hasNonlinearTerms: () => real.hasNonlinearTerms(),
+      });
+      return cloned as QuadExpr;
+    }
+
+    it("brands real QuadExpr instances non-enumerably with Symbol.for('washi.QuadExpr')", () => {
+      const m = new Model("BrandCheck");
+      const x = m.continuous("x");
+      const q = expr`${x}^2`;
+      expect(q).toBeInstanceOf(QuadExpr);
+      expect(Reflect.get(q, QUAD_EXPR_BRAND)).toBe(true);
+      expect(Object.keys(q)).not.toContain(QUAD_EXPR_BRAND);
+      expect(Object.prototype.propertyIsEnumerable.call(q, QUAD_EXPR_BRAND)).toBe(false);
+    });
+
+    for (const mode of ["branded", "structural"] as const) {
+      it(`preserves pure quadratic objective for ${mode} cross-chunk QuadExpr`, () => {
+        const m = new Model("CrossChunkPureQP");
+        const tech = m.continuous("tech", { lb: 0, ub: 1 });
+        const bonds = m.continuous("bonds", { lb: 0, ub: 1 });
+        const realObj = expr`0.04 * ${tech}^2 + 0.005 * ${bonds}^2`;
+        expect(realObj).toBeInstanceOf(QuadExpr);
+        const crossChunkObj = cloneAcrossChunkBoundary(realObj as QuadExpr, mode);
+        expect(crossChunkObj).not.toBeInstanceOf(QuadExpr);
+
+        const { lpString } = generateLpString({
+          name: m.name,
+          sense: "Minimize",
+          objective: crossChunkObj,
+          constraints: [],
+          variables: [tech, bonds],
+        });
+
+        expect(lpString).toMatch(/\[\s*0\.08\s+tech\s*\^\s*2\s*\+\s*0\.01\s+bonds\s*\^\s*2\s*\]\s*\/\s*2/);
+      });
+
+      it(`preserves mixed linear + quadratic objective for ${mode} cross-chunk QuadExpr`, () => {
+        const m = new Model("CrossChunkMixedQP");
+        const x = m.continuous("x", { lb: 0, ub: 10 });
+        const y = m.continuous("y", { lb: 0, ub: 10 });
+        const realObj = expr`0.5 * ${x}^2 + 0.5 * ${y}^2 - 5 * ${x} - 5 * ${y} + 30`;
+        expect(realObj).toBeInstanceOf(QuadExpr);
+        const crossChunkObj = cloneAcrossChunkBoundary(realObj as QuadExpr, mode);
+        expect(crossChunkObj).not.toBeInstanceOf(QuadExpr);
+
+        const { lpString } = generateLpString({
+          name: m.name,
+          sense: "Minimize",
+          objective: crossChunkObj,
+          constraints: [],
+          variables: [x, y],
+        });
+
+        expect(lpString).toMatch(/obj:\s*-\s*5\s+x\s*-\s*5\s+y\s*\+\s*\[\s*x\s*\^\s*2\s*\+\s*y\s*\^\s*2\s*\]\s*\/\s*2/);
+      });
+
+      it(`preserves linear terms when ${mode} cross-chunk QuadExpr has zero quadTerms`, () => {
+        const m = new Model("CrossChunkLinearOnlyQuadExpr");
+        const x = m.continuous("x", { lb: 0, ub: 10 });
+        const y = m.continuous("y", { lb: 0, ub: 10 });
+        const realObj = new QuadExpr(new Map([[x, 2], [y, 3]]), new Map(), 0);
+        const crossChunkObj = cloneAcrossChunkBoundary(realObj, mode);
+        expect(crossChunkObj).not.toBeInstanceOf(QuadExpr);
+
+        const { lpString } = generateLpString({
+          name: m.name,
+          sense: "Minimize",
+          objective: crossChunkObj,
+          constraints: [],
+          variables: [x, y],
+        });
+
+        expect(lpString).toContain("obj: 2 x + 3 y");
+        expect(lpString).not.toContain("[");
+      });
+    }
+
+    it("does not misclassify plain objects with only quadTerms as QuadExpr", () => {
+      const m = new Model("PlainObjectGuard");
+      const x = m.continuous("x", { lb: 0, ub: 10 });
+      const fakeObj = {
+        terms: new Map([[x, 7]]),
+        quadTerms: new Map(),
+        constant: 0,
+        hasNonlinearTerms: () => false,
+      } as unknown as QuadExpr;
+
+      const { lpString } = generateLpString({
+        name: m.name,
+        sense: "Minimize",
+        objective: fakeObj,
+        constraints: [],
+        variables: [x],
+      });
+
+      expect(lpString).toContain("obj: 7 x");
+      expect(lpString).not.toContain("[");
+    });
   });
 });

@@ -23,6 +23,8 @@ export interface QuadTerm {
 
 import { type Constraint, isConstraint } from "./constraint.js";
 
+export const QUAD_EXPR_BRAND = Symbol.for("washi.QuadExpr");
+
 /**
  * Represents a quadratic expression:
  * constant + sum(c_i * x_i) + sum(q_ij * x_i * x_j)
@@ -567,3 +569,10 @@ export class QuadExpr {
     return divisor.constant;
   }
 }
+
+Object.defineProperty(QuadExpr.prototype, QUAD_EXPR_BRAND, {
+  value: true,
+  enumerable: false,
+  configurable: false,
+  writable: false,
+});
