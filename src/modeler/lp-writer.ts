@@ -3,7 +3,24 @@ import type { LinExpr } from "./expression.js";
 import type { Constraint } from "./constraint.js";
 import type { OptimizationSense } from "./types.js";
 import type { SolveModelData } from "./solvers/types.js";
-import { QuadExpr } from "./quad-expr.js";
+import type { QuadExpr } from "./quad-expr.js";
+
+const QUAD_EXPR_BRAND = Symbol.for("washi.QuadExpr");
+
+function isQuadExpr(value: unknown): value is QuadExpr {
+  if (typeof value !== "object" || value === null) return false;
+  if (Reflect.get(value, QUAD_EXPR_BRAND) === true) return true;
+  const candidate = value as {
+    kind?: unknown;
+    quadTerms?: unknown;
+    linearTerms?: unknown;
+  };
+  return (
+    candidate.kind === "quadratic" &&
+    candidate.quadTerms instanceof Map &&
+    candidate.linearTerms instanceof Map
+  );
+}
 
 export interface LpModelData extends SolveModelData {
   name?: string;
@@ -154,7 +171,7 @@ export function generateLpString(
   let isFirst = true;
 
   // Extract linear terms
-  const linTerms = objective instanceof QuadExpr ? objective.linearTerms : objective.terms;
+  const linTerms = isQuadExpr(objective) ? objective.linearTerms : objective.terms;
   if (linTerms) {
     for (const [v, coeff] of linTerms) {
       if (coeff === 0) continue;
@@ -168,7 +185,7 @@ export function generateLpString(
   }
 
   // Extract quadratic terms if objective is QuadExpr
-  if (objective instanceof QuadExpr && objective.quadTerms.size > 0) {
+  if (isQuadExpr(objective) && objective.quadTerms.size > 0) {
     const quadParts: string[] = [];
     let isFirstQuad = true;
 

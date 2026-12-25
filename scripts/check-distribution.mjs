@@ -489,6 +489,12 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
       rel === "solvers/highs-runtime.js" ||
       rel === "solvers/highs-node-runtime.js" ||
       rel === "solvers/pumpkin-node-runtime.js";
+    if (rel.startsWith("solvers/") && rel.includes("lp-writer")) {
+      assert(
+        !/instanceof\s+QuadExpr\b/.test(code) && !/\bclass\s+QuadExpr\b/.test(code),
+        `Solver chunk ${rel} must not duplicate QuadExpr or rely on instanceof QuadExpr`
+      );
+    }
     if (!isNodeOnly) {
       assert(
         !/["'`](?:node:(?:fs|fs\/promises|path|url)|glpk\.js\/node)["'`]/.test(code),
@@ -602,6 +608,18 @@ async function testInlineWasmAndFetchFreeVm(packageRoot) {
       assert.equal(m.objectiveValue, 1100);
       assert.equal(x.value, 20);
       assert.equal(y.value, 10);
+
+      const qp = new washiApi.Model(`VmInlineHighsQP_${label}_${useWorker}`);
+      const tech = qp.continuous("tech", { lb: 0, ub: 1 });
+      const bonds = qp.continuous("bonds", { lb: 0, ub: 1 });
+      qp.objective(washiApi.minimize(washiApi.expr`0.04 * ${tech} ^ 2 + 0.005 * ${bonds} ^ 2`));
+      qp.constraint(washiApi.expr`${tech} + ${bonds} == 1`, "budget");
+      qp.constraint(washiApi.expr`0.14 * ${tech} + 0.04 * ${bonds} >= 0.08`, "min_return");
+      assert.equal(await timeout(qp.solve({ useWorker })), "Optimal");
+      assert(Math.abs(tech.value - 0.4) < 1e-4, `Expected tech ≈ 0.4, got ${tech.value}`);
+      assert(Math.abs(bonds.value - 0.6) < 1e-4, `Expected bonds ≈ 0.6, got ${bonds.value}`);
+      assert(Math.abs(qp.objectiveValue - 0.0082) < 1e-5, `Expected obj ≈ 0.0082, got ${qp.objectiveValue}`);
+      assert.equal(qp.verify().valid, true);
 
       const pOpt = new washiApi.Model(`VmInlinePumpkin_${label}_${useWorker}`, { solver: "pumpkin" });
       const px = pOpt.integer("px", { lb: 0, ub: 10 });
@@ -769,12 +787,36 @@ try {
       assert(shippedTarget.trim().length > 0, `npm tarball ${artifactName} has broken relative link: ${target}`);
     }
   }
-  const { Model, maximize } = await import(new URL(`file://${packageRoot}/dist/washi.node.js`));
+  const { Model, maximize, minimize, expr } = await import(new URL(`file://${packageRoot}/dist/washi.node.js`));
   const model = new Model("PackedNode");
   const x = model.continuous("x", { lb: 0, ub: 10 });
   model.objective(maximize(x.mul(3)));
   assert.equal(await model.solve(), "Optimal");
   assert.equal(model.objectiveValue, 30);
+
+  // Verify QP objective is preserved across bundled core/solver chunks (Issue #546)
+  const portfolioQp = new Model("PortfolioQP");
+  const tech = portfolioQp.continuous("tech", { lb: 0, ub: 1 });
+  const bonds = portfolioQp.continuous("bonds", { lb: 0, ub: 1 });
+  portfolioQp.objective(minimize(expr`0.04 * ${tech} ^ 2 + 0.005 * ${bonds} ^ 2`));
+  portfolioQp.constraint(expr`${tech} + ${bonds} == 1`, "budget");
+  portfolioQp.constraint(expr`0.14 * ${tech} + 0.04 * ${bonds} >= 0.08`, "min_return");
+  assert.equal(await portfolioQp.solve(), "Optimal");
+  assert(Math.abs(tech.value - 0.4) < 1e-4, `Expected tech ≈ 0.4, got ${tech.value}`);
+  assert(Math.abs(bonds.value - 0.6) < 1e-4, `Expected bonds ≈ 0.6, got ${bonds.value}`);
+  assert(Math.abs(portfolioQp.objectiveValue - 0.0082) < 1e-5, `Expected obj ≈ 0.0082, got ${portfolioQp.objectiveValue}`);
+  assert.equal(portfolioQp.verify().valid, true);
+
+  const mixedQp = new Model("MixedQP");
+  const qx = mixedQp.continuous("x", { lb: 0, ub: 10 });
+  const qy = mixedQp.continuous("y", { lb: 0, ub: 10 });
+  mixedQp.objective(minimize(expr`0.5 * ${qx} ^ 2 + 0.5 * ${qy} ^ 2 - 5 * ${qx} - 5 * ${qy} + 30`));
+  mixedQp.constraint(expr`${qx} + ${qy} <= 10`, "cap");
+  assert.equal(await mixedQp.solve(), "Optimal");
+  assert(Math.abs(qx.value - 5) < 1e-4, `Expected x ≈ 5, got ${qx.value}`);
+  assert(Math.abs(qy.value - 5) < 1e-4, `Expected y ≈ 5, got ${qy.value}`);
+  assert(Math.abs(mixedQp.objectiveValue - 5) < 1e-4, `Expected obj ≈ 5, got ${mixedQp.objectiveValue}`);
+  assert.equal(mixedQp.verify().valid, true);
   console.log("PASS npm tarball: Node.js solve without optional peers + shipped AI agent guide, skill, llms.txt, llms-full.txt & docs");
 
   // Verify unimported optional peer solver errors
