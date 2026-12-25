@@ -15,6 +15,10 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
 jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v'))
@@ -29,9 +33,9 @@ jobs:
           node-version: 22
           cache: "npm"
 
-      - name: Upgrade npm CLI for OIDC Trusted Publishing (>= 11.5.1)
+      - name: Upgrade npm CLI for OIDC Trusted Publishing and dist-tag (>= 11.21.0)
         run: |
-          npm install --global npm@^11.5.1
+          npm install --global npm@^11.21.0
           node --version
           npm --version
 
@@ -60,6 +64,7 @@ jobs:
             echo "Release tag ${RELEASE_TAG} does not match package.json version v${PKG_VERSION}" >&2
             exit 1
           fi
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
           if [[ "${PKG_VERSION}" == *-* ]] || [ "${IS_PRERELEASE}" = "true" ]; then
             echo "tag=next" >> "$GITHUB_OUTPUT"
           else
@@ -77,3 +82,17 @@ jobs:
         env:
           NPM_TAG: ${{ steps.npm_tag.outputs.tag }}
         run: npm publish --provenance --access public --tag "${NPM_TAG}"
+
+      - name: Clean up stale next dist-tag (Dry Run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run && steps.npm_tag.outputs.tag == 'latest'
+        env:
+          NPM_TAG: ${{ steps.npm_tag.outputs.tag }}
+          PKG_VERSION: ${{ steps.npm_tag.outputs.version }}
+        run: node scripts/cleanup-next-dist-tag.mjs --tag "${NPM_TAG}" --version "${PKG_VERSION}" --dry-run
+
+      - name: Clean up stale next dist-tag
+        if: ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && steps.npm_tag.outputs.tag == 'latest'
+        env:
+          NPM_TAG: ${{ steps.npm_tag.outputs.tag }}
+          PKG_VERSION: ${{ steps.npm_tag.outputs.version }}
+        run: node scripts/cleanup-next-dist-tag.mjs --tag "${NPM_TAG}" --version "${PKG_VERSION}"
