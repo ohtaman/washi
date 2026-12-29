@@ -110,6 +110,19 @@ export interface ColumnGenerationOptions<TColumnMeta = unknown> {
    * When true, integer/binary columns generate an exact integer solution.
    */
   finalizeAsMIP?: boolean;
+  /**
+   * Automatically inject temporary penalized artificial slack columns when the initial
+   * Restricted Master Problem (RMP) is empty or infeasible, allowing column generation
+   * to bootstrap without hand-crafted initial feasible patterns (default: true).
+   * Artificial variables are always removed before returning or finalizing as MIP; if any
+   * artificial variable remains positive at termination, `"Infeasible"` is reported.
+   */
+  autoPhaseI?: boolean;
+  /**
+   * Positive penalty magnitude assigned to temporary Phase-I artificial slack columns
+   * when `autoPhaseI` is triggered. Defaults to `Math.max(1e6, maxAbsMasterObjCoeff * 1e4)`.
+   */
+  artificialPenalty?: number;
   /** Solver name or instance to use for master problem (defaults to HiGHS) */
   solver?: Solver | string;
   /** Solver options passed to master solves */
@@ -157,7 +170,24 @@ export interface BendersCut {
   constraint: Constraint | ParsedExpr;
   /** Optional cut constraint name */
   name?: string;
-  /** Optional subproblem objective or diagnostic value */
+  /**
+   * Combined evaluated objective (Stage-1 direct objective excluding `theta`, plus Stage-2 subproblem objective).
+   * Used to update the incumbent bound (`upperBound` for Minimize, `lowerBound` for Maximize) for `"optimality"` cuts.
+   * Mutually exclusive with `stage2Objective` and `subproblemObjective`.
+   */
+  totalObjective?: number;
+  /**
+   * Stage-2 subproblem objective alone (excluding Stage-1 master terms).
+   * `solveBenders()` automatically adds `context.masterDirectObjective` (Stage-1 cost excluding `theta`)
+   * when computing the incumbent bound for `"optimality"` cuts.
+   * Mutually exclusive with `totalObjective` and `subproblemObjective`.
+   */
+  stage2Objective?: number;
+  /**
+   * Combined evaluated objective (Stage-1 excluding `theta` + Stage-2) used for incumbent bound tracking.
+   * @deprecated Prefer `totalObjective` (combined Stage-1 + Stage-2 objective) or `stage2Objective`
+   * (Stage-2 subproblem objective alone) to avoid ambiguity.
+   */
   subproblemObjective?: number;
   /** Optional dual values used to generate the cut */
   dualValues?: Record<string, number>;
@@ -173,8 +203,10 @@ export interface BendersSubproblemContext {
   masterValues: Record<string, number>;
   /** Helper to look up the primal value of a master variable */
   getMasterValue: (v: Var | string) => number;
-  /** Current master objective value */
+  /** Current master objective value (including `theta` if present in the master objective) */
   masterObjective: number | null;
+  /** Current Stage-1 master objective value excluding the `theta` term (useful with `totalObjective` or diagnostics) */
+  masterDirectObjective: number | null;
   /** Current best lower bound */
   lowerBound?: number;
   /** Current best upper bound */

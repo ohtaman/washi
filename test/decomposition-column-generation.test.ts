@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Model, Constraint, expr, minimize, maximize, solveColumnGeneration } from "../src/index.js";
+import "../src/modeler/solvers/glpk.js";
 
 describe("Column Generation (Dantzig-Wolfe Decomposition)", () => {
   it("solves the classical Cutting Stock Problem (CSP) via dynamic pattern pricing", async () => {
@@ -318,5 +319,270 @@ describe("Column Generation (Dantzig-Wolfe Decomposition)", () => {
     await expect(
       master.solveColumnGeneration({} as any)
     ).rejects.toThrow("The 'pricing' callback must be provided in ColumnGenerationOptions");
+  });
+
+  it("bootstraps Cutting Stock from an empty RMP without manual initial columns via automatic Phase-I", async () => {
+    const rollWidth = 100;
+    const master = new Model("EmptyRmpCuttingStock");
+    master.objective(minimize(0));
+    const demandA = master.constraint(expr`0 >= 10`, "demand_A");
+    const demandB = master.constraint(expr`0 >= 14`, "demand_B");
+    const demandC = master.constraint(expr`0 >= 20`, "demand_C");
+
+    const result = await master.solveColumnGeneration({
+      finalizeAsMIP: true,
+      maxIterations: 50,
+      pricing: async ({ getDual }) => {
+        const sub = new Model("KnapsackPricingEmptyRmp");
+        const aA = sub.integer("a_A", { lb: 0, ub: 2 });
+        const aB = sub.integer("a_B", { lb: 0, ub: 2 });
+        const aC = sub.integer("a_C", { lb: 0, ub: 6 });
+
+        const dA = getDual(demandA);
+        const dB = getDual(demandB);
+        const dC = getDual(demandC);
+        sub.objective(maximize(expr`${dA} * ${aA} + ${dB} * ${aB} + ${dC} * ${aC}`));
+        sub.constraint(expr`45 * ${aA} + 36 * ${aB} + 16 * ${aC} <= ${rollWidth}`);
+
+        const status = await sub.solve();
+        if (status !== "Optimal") return null;
+
+        const maxDual = sub.objectiveValue ?? 0;
+        if (1 - maxDual < -1e-6) {
+          return {
+            cost: 1,
+            type: "Integer",
+            coefficients: {
+              demand_A: Math.round(aA.value ?? 0),
+              demand_B: Math.round(aB.value ?? 0),
+              demand_C: Math.round(aC.value ?? 0),
+            },
+          };
+        }
+        return null;
+      },
+    });
+
+    expect(result.status).toBe("Optimal");
+    expect(result.objectiveValue).toBeCloseTo(14, 1e-4);
+    expect(result.relaxationObjectiveValue).toBeGreaterThan(12.7);
+    expect(result.columnsAdded).toBeGreaterThan(0);
+
+    // No artificial Phase-I variables may remain in master or result values
+    for (const name of master.variables.keys()) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+    for (const name of Object.keys(result.values)) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+
+    // Verify all demands are genuinely met by generated columns
+    let gotA = 0;
+    let gotB = 0;
+    let gotC = 0;
+    for (const { variable, proposal } of result.generatedColumns) {
+      const count = result.values[variable.name] ?? 0;
+      const coeffs = proposal.coefficients as Record<string, number>;
+      gotA += count * (coeffs.demand_A ?? 0);
+      gotB += count * (coeffs.demand_B ?? 0);
+      gotC += count * (coeffs.demand_C ?? 0);
+    }
+    expect(gotA).toBeGreaterThanOrEqual(10 - 1e-5);
+    expect(gotB).toBeGreaterThanOrEqual(14 - 1e-5);
+    expect(gotC).toBeGreaterThanOrEqual(20 - 1e-5);
+  });
+
+  it("bootstraps empty Maximize RMP with equality constraint via automatic Phase-I", async () => {
+    // Maximize profit subject to exact_prod == 5 and cap <= 3
+    // Available columns from pricing:
+    //   c1: profit 4, prod 1, cap 1
+    //   c2: profit 11, prod 3, cap 1
+    // Iter 1 adds c2 (highest Phase-I rc) -> LP uses c2 = 5/3 (obj 55/3, dProd = 11/3)
+    // Iter 2 adds c1 (rc = 4 - 11/3 = +1/3 > 0) -> LP & MIP optimum is c1 = 2, c2 = 1 (prod=5, cap=3, obj=19)
+    const master = new Model("EmptyMaxEqRmp");
+    master.objective(maximize(0));
+    master.constraint(expr`0 == 5`, "exact_prod");
+    master.constraint(expr`0 <= 3`, "cap");
+
+    const catalog = [
+      { name: "c1", cost: 4, prod: 1, cap: 1 },
+      { name: "c2", cost: 11, prod: 3, cap: 1 },
+    ];
+    const added = new Set<string>();
+
+    const result = await master.solveColumnGeneration({
+      finalizeAsMIP: true,
+      pricing: ({ getDual }) => {
+        const dProd = getDual("exact_prod");
+        const dCap = getDual("cap");
+        let best: (typeof catalog)[number] | null = null;
+        let bestRc = 1e-6;
+        for (const item of catalog) {
+          if (added.has(item.name)) continue;
+          const rc = item.cost - (dProd * item.prod + dCap * item.cap);
+          if (rc > bestRc) {
+            bestRc = rc;
+            best = item;
+          }
+        }
+        if (!best) return null;
+        added.add(best.name);
+        return {
+          name: best.name,
+          cost: best.cost,
+          type: "Integer",
+          coefficients: { exact_prod: best.prod, cap: best.cap },
+        };
+      },
+    });
+
+    expect(result.status).toBe("Optimal");
+    expect(result.relaxationObjectiveValue).toBeCloseTo(19, 4);
+    expect(result.objectiveValue).toBeCloseTo(19, 4);
+    expect(Math.round(result.values.c1)).toBe(2);
+    expect(Math.round(result.values.c2)).toBe(1);
+    for (const name of master.variables.keys()) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+  });
+
+  it("honestly reports Infeasible when pricing cannot cover master demands and cleans up artificial variables", async () => {
+    const master = new Model("InfeasibleEmptyRmp");
+    master.objective(minimize(0));
+    master.constraint(expr`0 >= 10`, "demand_A");
+    master.constraint(expr`0 >= 5`, "demand_impossible");
+
+    const result = await master.solveColumnGeneration({
+      finalizeAsMIP: true,
+      pricing: ({ getDual }) => {
+        // Only columns covering demand_A exist; nothing can ever cover demand_impossible
+        const dA = getDual("demand_A");
+        if (1 - 2 * dA < -1e-6 && !master.variables.has("only_A")) {
+          return {
+            name: "only_A",
+            cost: 1,
+            type: "Integer",
+            coefficients: { demand_A: 2 },
+          };
+        }
+        return null;
+      },
+    });
+
+    expect(result.status).toBe("Infeasible");
+    expect(result.objectiveValue).toBeNull();
+    expect(result.relaxationObjectiveValue).toBeNull();
+    expect(result.values).toEqual({});
+    for (const name of master.variables.keys()) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+  });
+
+  it("reports Infeasible during MIP finalization when LP relaxation is feasible but integer master is infeasible", async () => {
+    const master = new Model("LpFeasibleMipInfeasibleRmp");
+    master.objective(minimize(0));
+    master.constraint(expr`0 == 3`, "exact_odd");
+
+    const result = await master.solveColumnGeneration({
+      finalizeAsMIP: true,
+      pricing: ({ getDual }) => {
+        // Only even-step integer column (2 * x == 3 is LP-feasible at x=1.5, MIP-infeasible)
+        const d = getDual("exact_odd");
+        if (1 - 2 * d < -1e-6 && !master.variables.has("even_col")) {
+          return {
+            name: "even_col",
+            cost: 1,
+            type: "Integer",
+            coefficients: { exact_odd: 2 },
+          };
+        }
+        return null;
+      },
+    });
+
+    expect(result.relaxationObjectiveValue).toBeCloseTo(1.5, 4);
+    expect(result.status).toBe("Infeasible");
+    expect(result.objectiveValue).toBeNull();
+    for (const name of master.variables.keys()) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+  });
+
+  it("respects autoPhaseI: false by stopping immediately when initial RMP is infeasible", async () => {
+    const master = new Model("NoPhaseIMaster");
+    const dummy = master.continuous("dummy", { lb: 0, ub: 0 });
+    master.objective(minimize(dummy));
+    master.constraint(expr`${dummy} >= 10`, "demand");
+
+    let pricingCalls = 0;
+    const result = await master.solveColumnGeneration({
+      autoPhaseI: false,
+      pricing: () => {
+        pricingCalls++;
+        return { cost: 1, coefficients: { demand: 1 } };
+      },
+    });
+
+    expect(result.status).toBe("Infeasible");
+    expect(pricingCalls).toBe(0);
+  });
+
+  it("achieves HiGHS/GLPK backend parity for empty-RMP Phase-I and cleans up artificials if pricing throws", async () => {
+    // 1. GLPK parity on empty RMP with >= constraints
+    const glpkMaster = new Model("GlpkEmptyRmp");
+    glpkMaster.objective(minimize(0));
+    glpkMaster.constraint(expr`0 >= 10`, "d1");
+    glpkMaster.constraint(expr`0 >= 6`, "d2");
+
+    const patterns = [
+      { name: "p1", cost: 3, d1: 2, d2: 0 },
+      { name: "p2", cost: 4, d1: 2, d2: 2 },
+    ];
+    const added = new Set<string>();
+    const glpkRes = await glpkMaster.solveColumnGeneration({
+      solver: "glpk",
+      finalizeAsMIP: true,
+      pricing: ({ getDual }) => {
+        const pi1 = getDual("d1");
+        const pi2 = getDual("d2");
+        let best: (typeof patterns)[number] | null = null;
+        let bestRc = -1e-6;
+        for (const p of patterns) {
+          if (added.has(p.name)) continue;
+          const rc = p.cost - (pi1 * p.d1 + pi2 * p.d2);
+          if (rc < bestRc) {
+            bestRc = rc;
+            best = p;
+          }
+        }
+        if (!best) return null;
+        added.add(best.name);
+        return {
+          name: best.name,
+          cost: best.cost,
+          type: "Integer",
+          coefficients: { d1: best.d1, d2: best.d2 },
+        };
+      },
+    });
+    // Optimal: 3 * p2 (d1=6, d2=6, cost=12) + 2 * p1 (d1=4, cost=6) = 18
+    expect(glpkRes.status).toBe("Optimal");
+    expect(glpkRes.objectiveValue).toBeCloseTo(18, 4);
+    for (const name of glpkMaster.variables.keys()) {
+      expect(name).not.toMatch(/__cg_artificial/);
+    }
+
+    // 2. Pricing exception must still remove all temporary Phase-I artificials
+    const errMaster = new Model("PricingErrorCleanupMaster");
+    errMaster.objective(minimize(0));
+    errMaster.constraint(expr`0 >= 5`, "d");
+    await expect(
+      errMaster.solveColumnGeneration({
+        pricing: () => {
+          throw new Error("boom in pricing");
+        },
+      })
+    ).rejects.toThrow("boom in pricing");
+    expect(errMaster.variables.size).toBe(0);
   });
 });
