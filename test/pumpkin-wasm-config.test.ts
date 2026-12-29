@@ -315,7 +315,11 @@ describe("Pumpkin WASM Config & Asset Verification", () => {
     expect(buildWorkflow).toContain("create_release:");
     expect(buildWorkflow).toContain("PUMPKIN_VERSION_OVERRIDE: ${{ inputs.pumpkin_version }}");
     expect(runScripts).not.toMatch(/\$\{\{\s*inputs\.pumpkin_version\s*\}\}/);
-    expect(buildWorkflow).toContain("run: npm test");
+    const playwrightIdx = buildWorkflow.indexOf("run: npx playwright install --with-deps chromium");
+    const npmTestIdx = buildWorkflow.indexOf("run: npm test");
+    expect(playwrightIdx).toBeGreaterThan(-1);
+    expect(npmTestIdx).toBeGreaterThan(playwrightIdx);
+    expect(buildWorkflow).toMatch(/uses:\s*dtolnay\/rust-toolchain@\d+\.\d+\.\d+/);
     expect(buildWorkflow).toContain("name: pumpkin-wasm-assets");
     expect(buildWorkflow).toContain("if: github.event_name == 'workflow_dispatch' && inputs.create_release");
     expect(buildWorkflow).toContain('TAG_NAME="pumpkin-v${VERSION}"');
