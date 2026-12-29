@@ -71,7 +71,7 @@ async function solveScenario(label: string, cap: typeof supplies) {
     stores.map((s) => [
       s,
       m.constraint(
-        expr`sum(${factories}, ${(f) => ship[f][s]}) >= ${demands[s]}`,
+        expr`sum(${factories}, ${(f: (typeof factories)[number]) => ship[f][s]}) >= ${demands[s]}`,
         `demand_${s}`
       ),
     ])

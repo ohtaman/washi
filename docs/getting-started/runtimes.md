@@ -102,6 +102,7 @@ By default, WaSHI resolves `solvers/highs.wasm` and `solvers/pumpkin.wasm` relat
 If your browser host serves `.wasm` files from a custom path, override the URL globally or per call. For HiGHS, `setHighsWasmUrl()` (from `@ohtaman/washi/solvers/highs`) and `{ wasmUrl }` are browser-only (ignored in Node.js); Pumpkin (`setPumpkinWasmUrl()` from `@ohtaman/washi/solvers/pumpkin`) also accepts `file://` URLs in Node.js. For optional **Z3** (`z3-solver`, unbundled peer), configure `registerZ3Solver({ z3JsUrl, z3WasmUrl })` or pass `{ z3JsUrl, z3WasmUrl }` per call:
 
 ```typescript
+import { Model } from "@ohtaman/washi";
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
 import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // Optional Z3 plugin
@@ -115,6 +116,7 @@ registerZ3Solver({
 });
 
 // Option B: Configure per solve / check call
+const m = new Model();
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
 // For Z3: await m.check({ solver: "z3", z3JsUrl: "...", z3WasmUrl: "..." });
 ```
