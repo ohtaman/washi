@@ -29,6 +29,11 @@ describe("Exercises test-case validity & discriminative coverage audit (#407)", 
     // - #095 "init": single-day seed columns for column-generation RMP feasibility are dominated by generated multi-day patterns.
     const allowedAlwaysZero = new Set(["095:init"]);
 
+    // Documented expected non-tight named inequalities:
+    // - #095 "nonempty": pricing legality guard sum(a) >= 1; with baseCost > 0, optimal pricing gain is always >= baseCost > 0,
+    //   so tightness (sum(a) = 1) only occurs via solver tie-breaking on degenerate rc = 0 terminating iterations.
+    const allowedNeverTight = new Set(["095:nonempty"]);
+
     const zeroVarViolations: string[] = [];
     const neverTightViolations: string[] = [];
     const zeroOutputViolations: string[] = [];
@@ -95,7 +100,7 @@ describe("Exercises test-case validity & discriminative coverage audit (#407)", 
         }
 
         for (const [g, cst] of conMinSlack.entries()) {
-          if (cst.minSlack > 1e-3) {
+          if (cst.minSlack > 1e-3 && !allowedNeverTight.has(`${prob.meta.id}:${g}`)) {
             neverTightViolations.push(
               `#${prob.meta.id} (${prob.meta.slug}): named constraint "${g}" (${cst.sense}) minSlack=${cst.minSlack.toFixed(4)}`
             );
