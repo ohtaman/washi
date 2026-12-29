@@ -50,6 +50,22 @@ export default withMermaid(
   lastUpdated: true,
   sitemap: {
     hostname: "https://washi.ohtaman.dev/",
+    transformItems(items) {
+      const isZhPath = (url: string): boolean => /^\/?zh(?:\/|$)/.test(url);
+      return items
+        .filter((item) => !isZhPath(item.url))
+        .map((item) => {
+          if (!item.links) return item;
+          const links = item.links.filter(
+            (link) => link.lang !== "zh-CN" && !isZhPath(link.url)
+          );
+          if (links.length < 2) {
+            const { links: _dropped, ...rest } = item;
+            return rest;
+          }
+          return { ...item, links };
+        });
+    },
   },
   transformHead({ pageData, siteData }) {
     const baseDomain = "https://washi.ohtaman.dev";
@@ -64,6 +80,7 @@ export default withMermaid(
     // "getting-started/index.md" -> "getting-started/"
     // "getting-started/ai-agents.md" -> "getting-started/ai-agents"
     const cleanRelativePath = toCleanPath(pageData.relativePath);
+    const isZhPage = pageData.relativePath.startsWith("zh/");
 
     const canonicalUrl = `${baseDomain}${basePath}${cleanRelativePath}`;
 
@@ -88,15 +105,15 @@ export default withMermaid(
 
     const hreflangLinks: HeadConfig[] = [];
     if (
+      !isZhPage &&
       !pageData.isNotFound &&
       pageData.relativePath.endsWith(".md") &&
       existsSync(resolve(docsRoot, pageData.relativePath))
     ) {
-      const baseDocRelPath = pageData.relativePath.replace(/^(?:ja|zh)\//, "");
+      const baseDocRelPath = pageData.relativePath.replace(/^ja\//, "");
       const localeCandidates = [
         { hreflang: "en", relPath: baseDocRelPath },
         { hreflang: "ja", relPath: `ja/${baseDocRelPath}` },
-        { hreflang: "zh-CN", relPath: `zh/${baseDocRelPath}` },
       ];
       for (const candidate of localeCandidates) {
         if (existsSync(resolve(docsRoot, candidate.relPath))) {
@@ -123,6 +140,7 @@ export default withMermaid(
     }
 
     const head: HeadConfig[] = [
+      ...(isZhPage ? ([["meta", { name: "robots", content: "noindex, follow" }]] as HeadConfig[]) : []),
       ["link", { rel: "canonical", href: canonicalUrl }],
       ...hreflangLinks,
       ["link", { rel: "describedby", href: `${basePath}llms.txt` }],
