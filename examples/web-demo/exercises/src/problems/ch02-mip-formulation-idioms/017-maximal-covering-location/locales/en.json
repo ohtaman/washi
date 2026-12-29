@@ -10,7 +10,7 @@
   "caseNames": [
     "5-zone 4-site coverage (p=2)",
     "6-zone 4-site with unreachable zone",
-    "4-zone 5-site boundary radius",
+    "6-zone 6-site boundary radius",
     "8-zone 6-site decimal distances",
     "10-zone 7-site regional planning"
   ],

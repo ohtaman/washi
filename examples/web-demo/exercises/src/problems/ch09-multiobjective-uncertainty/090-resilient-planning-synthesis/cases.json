@@ -67,17 +67,17 @@
       "gamma": 2,
       "robustMinCap": 38,
       "probs": [0.4, 0.25, 0.2, 0.15],
-      "demands": [30, 38, 44, 62],
+      "demands": [30, 38, 44, 60],
       "offline": [
         [0, 0, 0, 0, 0, 0],
         [1, 0, 0, 0, 0, 0],
         [0, 0, 0, 1, 0, 0],
         [0, 1, 0, 0, 0, 1]
       ],
-      "disruptionCost": 40,
-      "shortfallPenalty": 18
+      "disruptionCost": 50,
+      "shortfallPenalty": 7
     },
-    "expectedOptimal": 375
+    "expectedOptimal": 379.2
   },
   {
     "nameKey": 4,
@@ -88,16 +88,16 @@
       "gamma": 2,
       "robustMinCap": 44,
       "probs": [0.35, 0.25, 0.25, 0.15],
-      "demands": [36, 46, 52, 60],
+      "demands": [36, 46, 52, 74],
       "offline": [
         [0, 0, 0, 0, 0, 0, 0],
         [0, 1, 0, 0, 0, 0, 0],
         [0, 0, 0, 0, 1, 0, 0],
-        [1, 0, 1, 0, 0, 0, 0]
+        [1, 0, 1, 0, 1, 0, 0]
       ],
       "disruptionCost": 55,
       "shortfallPenalty": 32
     },
-    "expectedOptimal": 411.5
+    "expectedOptimal": 440.3
   }
 ]
