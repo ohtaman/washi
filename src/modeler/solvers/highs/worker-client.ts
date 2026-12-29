@@ -9,12 +9,18 @@ import {
   getHighs,
   getHighsWasmUrl,
   isHighsCached,
+  solveBinaryWithHighs,
   solveLpWithHighs,
   validateHighsOptions,
   type RawHighsSolveResult,
+  type RawHighsBinaryResult,
   type HighsIncumbentSnapshot,
+  type HighsBinaryIncumbentSnapshot,
+  type HighsBinaryInitialSolution,
+  type HighsBinaryModelPayload,
   resolveBrowserWasmUrl,
 } from "./loader.js";
+import { collectHighsBinaryTransferables } from "./binary-model.js";
 import { createHighsWorker } from "./worker-factory.js";
 
 interface PendingSolveRequest {
@@ -35,6 +41,25 @@ interface PendingSolveRequest {
   reject: (err: any) => void;
 }
 
+interface PendingBinarySolveRequest {
+  kind: "SOLVE_BINARY";
+  id: string;
+  payload: HighsBinaryModelPayload;
+  initialSolution: HighsBinaryInitialSolution | null;
+  workerOptions: Record<string, any>;
+  embeddedWasmBinary: Uint8Array | null;
+  targetKey: string;
+  reportProgress: boolean;
+  dispatched?: boolean;
+  startTime: number;
+  onProgress?: (progress: SolveProgressEvent) => void;
+  lastProgress?: SolveProgressEvent;
+  lastIncumbent?: HighsBinaryIncumbentSnapshot;
+  cleanupAbort?: () => void;
+  resolve: (res: { result: RawHighsBinaryResult; runTime: number }) => void;
+  reject: (err: any) => void;
+}
+
 interface PendingWarmupRequest {
   kind: "WARMUP";
   id: string;
@@ -47,7 +72,7 @@ interface PendingWarmupRequest {
   reject: (err: any) => void;
 }
 
-type PendingWorkerRequest = PendingSolveRequest | PendingWarmupRequest;
+type PendingWorkerRequest = PendingSolveRequest | PendingBinarySolveRequest | PendingWarmupRequest;
 
 let workerInstance: Worker | null = null;
 let warmedWorker: Worker | null = null;
@@ -95,6 +120,51 @@ function createInterruptedRawResult(
   };
 }
 
+function createInterruptedBinaryResult(
+  inc?: HighsBinaryIncumbentSnapshot,
+  prog?: SolveProgressEvent
+): RawHighsBinaryResult {
+  if (inc) {
+    return {
+      Status: "Interrupted",
+      StatusCode: 17,
+      HasPrimalSolution: true,
+      HasDualSolution: false,
+      IsMip: true,
+      ObjectiveValue: inc.objectiveValue,
+      ObjectiveOffsetApplied: true,
+      ...(prog?.objectiveBound !== undefined
+        ? { MipDualBound: prog.objectiveBound }
+        : inc.mipDualBound !== undefined
+          ? { MipDualBound: inc.mipDualBound }
+          : {}),
+      ...(prog?.relativeGap !== undefined
+        ? { MipGap: prog.relativeGap }
+        : inc.mipGap !== undefined
+          ? { MipGap: inc.mipGap }
+          : {}),
+      colValue: inc.colValue,
+      colDual: new Float64Array(0),
+      rowValue: new Float64Array(0),
+      rowDual: new Float64Array(0),
+    };
+  }
+  return {
+    Status: "Interrupted",
+    StatusCode: 17,
+    HasPrimalSolution: false,
+    HasDualSolution: false,
+    ObjectiveValue: NaN,
+    ObjectiveOffsetApplied: true,
+    ...(prog?.objectiveBound !== undefined ? { MipDualBound: prog.objectiveBound } : {}),
+    ...(prog?.relativeGap !== undefined ? { MipGap: prog.relativeGap } : {}),
+    colValue: new Float64Array(0),
+    colDual: new Float64Array(0),
+    rowValue: new Float64Array(0),
+    rowDual: new Float64Array(0),
+  };
+}
+
 function dispatchHeadRequestIfIdle(worker: Worker): void {
   const head = pendingRequests.values().next().value as PendingWorkerRequest | undefined;
   if (!head || head.dispatched) {
@@ -115,6 +185,23 @@ function dispatchHeadRequestIfIdle(worker: Worker): void {
         options: head.workerOptions,
         ...binaryPayload,
       });
+    } else if (head.kind === "SOLVE_BINARY") {
+      const transferables = collectHighsBinaryTransferables(
+        head.payload,
+        head.initialSolution ? [head.initialSolution.indices, head.initialSolution.values] : undefined
+      );
+      worker.postMessage(
+        {
+          type: "SOLVE_BINARY",
+          id: head.id,
+          payload: head.payload,
+          initialSolution: head.initialSolution,
+          options: head.workerOptions,
+          ...binaryPayload,
+          ...(head.reportProgress ? { reportProgress: true } : {}),
+        },
+        transferables
+      );
     } else {
       worker.postMessage({
         type: "SOLVE",
@@ -191,7 +278,7 @@ function getWorker(): Worker | null {
         }
 
         if (type === "SOLVE_PROGRESS") {
-          if (pending.kind === "SOLVE" && progress) {
+          if ((pending.kind === "SOLVE" || pending.kind === "SOLVE_BINARY") && progress) {
             pending.lastProgress = progress;
             try {
               pending.onProgress?.(progress);
@@ -212,7 +299,7 @@ function getWorker(): Worker | null {
         }
 
         if (type === "SOLVE_INCUMBENT") {
-          if (pending.kind === "SOLVE" && incumbent) {
+          if ((pending.kind === "SOLVE" || pending.kind === "SOLVE_BINARY") && incumbent) {
             pending.lastIncumbent = incumbent;
           }
           return;
@@ -538,6 +625,79 @@ export async function solveLp(
       const elapsed = (performance.now() - entry.startTime) / 1000;
       entry.resolve({
         result: createInterruptedRawResult(entry.lastIncumbent, entry.lastProgress),
+        runTime: elapsed,
+      });
+    });
+
+    pendingRequests.set(id, entry);
+    dispatchHeadRequestIfIdle(worker);
+  });
+}
+
+/**
+ * Solve a binary CSR/CSC model payload via `Highs_passModel` on the calling thread by default
+ * (`useWorker: false`), or in a browser Web Worker using zero-copy Transferable `ArrayBuffer`s
+ * when `{ useWorker: true }` is requested.
+ */
+export async function solveBinary(
+  payload: HighsBinaryModelPayload,
+  options: SolveOptions & { useWorker?: boolean } = {},
+  initialSolution?: HighsBinaryInitialSolution | null
+): Promise<{ result: RawHighsBinaryResult; runTime: number }> {
+  validateHighsOptions(options);
+  if (options.signal?.aborted) {
+    return {
+      result: createInterruptedBinaryResult(),
+      runTime: 0,
+    };
+  }
+
+  if (options.useWorker !== true) {
+    return solveBinaryWithHighs(payload, options, initialSolution);
+  }
+
+  assertBrowserWebWorkerAvailable();
+  const target = await resolveHighsWorkerTarget(options, true);
+  if (options.signal?.aborted) {
+    return {
+      result: createInterruptedBinaryResult(),
+      runTime: 0,
+    };
+  }
+
+  const worker = getWorker();
+  if (!worker) {
+    assertBrowserWebWorkerAvailable();
+    return solveBinaryWithHighs(payload, options, initialSolution);
+  }
+
+  const { signal, onProgress } = options;
+  const workerOptions = sanitizeWorkerOptions(options, target.wasmUrl);
+  const reportProgress = Boolean(onProgress || signal);
+
+  const id = `req_${++reqIdCounter}`;
+  const startTime = performance.now();
+
+  return new Promise((resolve, reject) => {
+    const entry: PendingBinarySolveRequest = {
+      kind: "SOLVE_BINARY",
+      id,
+      payload,
+      initialSolution: initialSolution ?? null,
+      workerOptions,
+      embeddedWasmBinary: target.embeddedWasmBinary,
+      targetKey: target.targetKey!,
+      reportProgress,
+      startTime,
+      onProgress,
+      resolve,
+      reject,
+    };
+
+    attachAbortHandler(signal, entry, () => {
+      const elapsed = (performance.now() - entry.startTime) / 1000;
+      entry.resolve({
+        result: createInterruptedBinaryResult(entry.lastIncumbent, entry.lastProgress),
         runTime: elapsed,
       });
     });

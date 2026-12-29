@@ -65,6 +65,93 @@ export interface HighsSolutionResult {
   ObjectiveOffsetApplied?: boolean;
 }
 
+/**
+ * Binary model payload passed directly to `Highs_passModel` (bypassing LP text serialization).
+ */
+export interface HighsBinaryModelPayload {
+  numCol: number;
+  numRow: number;
+  numNz: number;
+  qNumNz: number;
+  aFormat: number;
+  qFormat: number;
+  sense: number;
+  offset: number;
+  colCost: Float64Array;
+  colLower: Float64Array;
+  colUpper: Float64Array;
+  rowLower: Float64Array;
+  rowUpper: Float64Array;
+  aStart: Int32Array;
+  aIndex: Int32Array;
+  aValue: Float64Array;
+  qStart: Int32Array;
+  qIndex: Int32Array;
+  qValue: Float64Array;
+  integrality: Int32Array | null;
+}
+
+export interface HighsBasis {
+  colStatus: Int32Array;
+  rowStatus: Int32Array;
+}
+
+export interface HighsDualRayResult {
+  hasDualRay: boolean;
+  dualRayValue: Float64Array;
+}
+
+export interface HighsPrimalRayResult {
+  hasPrimalRay: boolean;
+  primalRayValue: Float64Array;
+}
+
+function getWasmBuffer(module: HighsEmscriptenModule): ArrayBufferLike | null {
+  return module.wasmMemory
+    ? module.wasmMemory.buffer
+    : module.HEAPF64
+      ? module.HEAPF64.buffer
+      : module.HEAP8?.buffer ?? null;
+}
+
+function allocFloat64(
+  module: HighsEmscriptenModule,
+  values: ArrayLike<number> | null | undefined
+): number {
+  if (!values || values.length <= 0) {
+    return 0;
+  }
+  const ptr = module._malloc(values.length * 8);
+  const buffer = getWasmBuffer(module);
+  if (buffer) {
+    new Float64Array(buffer, ptr, values.length).set(values);
+  } else {
+    for (let i = 0; i < values.length; i++) {
+      module.setValue(ptr + i * 8, values[i], "double");
+    }
+  }
+  return ptr;
+}
+
+function allocInt32(
+  module: HighsEmscriptenModule,
+  values: ArrayLike<number> | null | undefined
+): number {
+  if (!values || values.length <= 0) {
+    return 0;
+  }
+  const ptr = module._malloc(values.length * 4);
+  const buffer = getWasmBuffer(module);
+  if (buffer) {
+    new Int32Array(buffer, ptr, values.length).set(values);
+  } else {
+    for (let i = 0; i < values.length; i++) {
+      module.setValue(ptr + i * 4, values[i], "i32");
+    }
+  }
+  return ptr;
+}
+
 function extractFloat64Array(
   module: HighsEmscriptenModule,
   ptr: number,
@@ -73,17 +160,32 @@ function extractFloat64Array(
   if (length <= 0 || !ptr) {
     return new Float64Array(0);
   }
-  const buffer = module.wasmMemory
-    ? module.wasmMemory.buffer
-    : module.HEAPF64
-      ? module.HEAPF64.buffer
-      : module.HEAP8?.buffer;
+  const buffer = getWasmBuffer(module);
   if (buffer) {
     return new Float64Array(buffer, ptr, length).slice();
   }
   const result = new Float64Array(length);
   for (let i = 0; i < length; i++) {
     result[i] = module.getValue(ptr + i * 8, "double");
+  }
+  return result;
+}
+
+function extractInt32Array(
+  module: HighsEmscriptenModule,
+  ptr: number,
+  length: number
+): Int32Array {
+  if (length <= 0 || !ptr) {
+    return new Int32Array(0);
+  }
+  const buffer = getWasmBuffer(module);
+  if (buffer) {
+    return new Int32Array(buffer, ptr, length).slice();
+  }
+  const result = new Int32Array(length);
+  for (let i = 0; i < length; i++) {
+    result[i] = module.getValue(ptr + i * 4, "i32");
   }
   return result;
 }
@@ -125,6 +227,37 @@ export const HIGHS_STATUS_NAMES: Record<number, string> = {
 };
 
 export const HIGHS_CONSTANTS = {
+  status: {
+    error: -1,
+    ok: 0,
+    warning: 1,
+  },
+  varType: {
+    continuous: 0,
+    integer: 1,
+    semiContinuous: 2,
+    semiInteger: 3,
+    implicitInteger: 4,
+  },
+  objSense: {
+    minimize: 1,
+    maximize: -1,
+  },
+  matrixFormat: {
+    colwise: 1,
+    rowwise: 2,
+  },
+  hessianFormat: {
+    triangular: 1,
+    square: 2,
+  },
+  basisStatus: {
+    lower: 0,
+    basic: 1,
+    upper: 2,
+    zero: 3,
+    nonbasic: 4,
+  },
   callbackType: {
     logging: 0,
     simplexInterrupt: 1,
@@ -170,6 +303,29 @@ export interface HighsBindings {
   clearModel: (highs: number) => number;
   version: () => string;
   readModel: (highs: number, filename: string) => number;
+  passModel: (
+    highs: number,
+    numCol: number,
+    numRow: number,
+    numNz: number,
+    qNumNz: number,
+    aFormat: number,
+    qFormat: number,
+    sense: number,
+    offset: number,
+    colCost: number,
+    colLower: number,
+    colUpper: number,
+    rowLower: number,
+    rowUpper: number,
+    aStart: number,
+    aIndex: number,
+    aValue: number,
+    qStart: number,
+    qIndex: number,
+    qValue: number,
+    integrality: number
+  ) => number;
   run: (highs: number) => number;
   getNumCol: (highs: number) => number;
   getNumRow: (highs: number) => number;
@@ -182,6 +338,53 @@ export interface HighsBindings {
   getColIntegrality: (highs: number, col: number, integPtr: number) => number;
   changeObjectiveOffset: (highs: number, offset: number) => number;
   getObjectiveOffset: (highs: number, offsetPtr: number) => number;
+  changeObjectiveSense: (highs: number, sense: number) => number;
+  changeColCost: (highs: number, col: number, cost: number) => number;
+  changeColsCostBySet: (highs: number, numSetEntries: number, setPtr: number, costPtr: number) => number;
+  changeColBounds: (highs: number, col: number, lower: number, upper: number) => number;
+  changeColsBoundsBySet: (
+    highs: number,
+    numSetEntries: number,
+    setPtr: number,
+    lowerPtr: number,
+    upperPtr: number
+  ) => number;
+  changeRowBounds: (highs: number, row: number, lower: number, upper: number) => number;
+  changeRowsBoundsBySet: (
+    highs: number,
+    numSetEntries: number,
+    setPtr: number,
+    lowerPtr: number,
+    upperPtr: number
+  ) => number;
+  addRows: (
+    highs: number,
+    numNewRow: number,
+    lowerPtr: number,
+    upperPtr: number,
+    numNewNz: number,
+    startsPtr: number,
+    indexPtr: number,
+    valuePtr: number
+  ) => number;
+  addCols: (
+    highs: number,
+    numNewCol: number,
+    costsPtr: number,
+    lowerPtr: number,
+    upperPtr: number,
+    numNewNz: number,
+    startsPtr: number,
+    indexPtr: number,
+    valuePtr: number
+  ) => number;
+  deleteRowsBySet: (highs: number, numSetEntries: number, setPtr: number) => number;
+  deleteColsBySet: (highs: number, numSetEntries: number, setPtr: number) => number;
+  changeCoeff: (highs: number, row: number, col: number, value: number) => number;
+  getBasis: (highs: number, colStatusPtr: number, rowStatusPtr: number) => number;
+  setBasis: (highs: number, colStatusPtr: number, rowStatusPtr: number) => number;
+  getDualRay: (highs: number, hasDualRayPtr: number, dualRayValuePtr: number) => number;
+  getPrimalRay: (highs: number, hasPrimalRayPtr: number, primalRayValuePtr: number) => number;
   setBoolOptionValue: (highs: number, option: string, value: number) => number;
   setIntOptionValue: (highs: number, option: string, value: number) => number;
   setDoubleOptionValue: (highs: number, option: string, value: number) => number;
@@ -203,6 +406,11 @@ export function bindHighsFunctions(module: HighsEmscriptenModule): HighsBindings
     clearModel: module.cwrap("Highs_clearModel", "number", ["number"]),
     version: module.cwrap("Highs_version", "string", []),
     readModel: module.cwrap("Highs_readModel", "number", ["number", "string"]),
+    passModel: module.cwrap(
+      "Highs_passModel",
+      "number",
+      Array(21).fill("number")
+    ),
     run: module.cwrap("Highs_run", "number", ["number"]),
     getNumCol: module.cwrap("Highs_getNumCol", "number", ["number"]),
     getNumRow: module.cwrap("Highs_getNumRow", "number", ["number"]),
@@ -215,6 +423,22 @@ export function bindHighsFunctions(module: HighsEmscriptenModule): HighsBindings
     getColIntegrality: module.cwrap("Highs_getColIntegrality", "number", ["number", "number", "number"]),
     changeObjectiveOffset: module.cwrap("Highs_changeObjectiveOffset", "number", ["number", "number"]),
     getObjectiveOffset: module.cwrap("Highs_getObjectiveOffset", "number", ["number", "number"]),
+    changeObjectiveSense: module.cwrap("Highs_changeObjectiveSense", "number", ["number", "number"]),
+    changeColCost: module.cwrap("Highs_changeColCost", "number", ["number", "number", "number"]),
+    changeColsCostBySet: module.cwrap("Highs_changeColsCostBySet", "number", ["number", "number", "number", "number"]),
+    changeColBounds: module.cwrap("Highs_changeColBounds", "number", ["number", "number", "number", "number"]),
+    changeColsBoundsBySet: module.cwrap("Highs_changeColsBoundsBySet", "number", ["number", "number", "number", "number", "number"]),
+    changeRowBounds: module.cwrap("Highs_changeRowBounds", "number", ["number", "number", "number", "number"]),
+    changeRowsBoundsBySet: module.cwrap("Highs_changeRowsBoundsBySet", "number", ["number", "number", "number", "number", "number"]),
+    addRows: module.cwrap("Highs_addRows", "number", ["number", "number", "number", "number", "number", "number", "number", "number"]),
+    addCols: module.cwrap("Highs_addCols", "number", ["number", "number", "number", "number", "number", "number", "number", "number", "number"]),
+    deleteRowsBySet: module.cwrap("Highs_deleteRowsBySet", "number", ["number", "number", "number"]),
+    deleteColsBySet: module.cwrap("Highs_deleteColsBySet", "number", ["number", "number", "number"]),
+    changeCoeff: module.cwrap("Highs_changeCoeff", "number", ["number", "number", "number", "number"]),
+    getBasis: module.cwrap("Highs_getBasis", "number", ["number", "number", "number"]),
+    setBasis: module.cwrap("Highs_setBasis", "number", ["number", "number", "number"]),
+    getDualRay: module.cwrap("Highs_getDualRay", "number", ["number", "number", "number"]),
+    getPrimalRay: module.cwrap("Highs_getPrimalRay", "number", ["number", "number", "number"]),
     setBoolOptionValue: module.cwrap("Highs_setBoolOptionValue", "number", ["number", "string", "number"]),
     setIntOptionValue: module.cwrap("Highs_setIntOptionValue", "number", ["number", "string", "number"]),
     setDoubleOptionValue: module.cwrap("Highs_setDoubleOptionValue", "number", ["number", "string", "number"]),
@@ -314,40 +538,397 @@ export class HighsModel {
     return this.module.UTF8ToString(this.stringBuf);
   }
 
-  setSolution(sol: { colValue?: number[]; indices?: number[]; values?: number[] }): void {
-    if (sol.colValue && Array.isArray(sol.colValue)) {
-      const numCols = sol.colValue.length;
-      const ptr = this.module._malloc(numCols * 8);
+  passModel(payload: HighsBinaryModelPayload): number {
+    const colCostPtr = allocFloat64(this.module, payload.colCost);
+    const colLowerPtr = allocFloat64(this.module, payload.colLower);
+    const colUpperPtr = allocFloat64(this.module, payload.colUpper);
+    const rowLowerPtr = allocFloat64(this.module, payload.rowLower);
+    const rowUpperPtr = allocFloat64(this.module, payload.rowUpper);
+    const aStartPtr = payload.numNz > 0 ? allocInt32(this.module, payload.aStart) : 0;
+    const aIndexPtr = payload.numNz > 0 ? allocInt32(this.module, payload.aIndex) : 0;
+    const aValuePtr = payload.numNz > 0 ? allocFloat64(this.module, payload.aValue) : 0;
+    const qStartPtr = payload.qNumNz > 0 ? allocInt32(this.module, payload.qStart) : 0;
+    const qIndexPtr = payload.qNumNz > 0 ? allocInt32(this.module, payload.qIndex) : 0;
+    const qValuePtr = payload.qNumNz > 0 ? allocFloat64(this.module, payload.qValue) : 0;
+    const integralityPtr =
+      payload.numCol > 0 && payload.integrality ? allocInt32(this.module, payload.integrality) : 0;
+
+    try {
+      const status = this.bindings.passModel(
+        this.highs,
+        payload.numCol,
+        payload.numRow,
+        payload.numNz,
+        payload.qNumNz,
+        payload.aFormat,
+        payload.qNumNz > 0 ? payload.qFormat : 0,
+        payload.sense,
+        payload.offset,
+        colCostPtr,
+        colLowerPtr,
+        colUpperPtr,
+        rowLowerPtr,
+        rowUpperPtr,
+        aStartPtr,
+        aIndexPtr,
+        aValuePtr,
+        qStartPtr,
+        qIndexPtr,
+        qValuePtr,
+        integralityPtr
+      );
+      if (status < 0) {
+        throw new HighsError(`Highs_passModel failed with status ${status}`);
+      }
+      return status;
+    } finally {
+      if (colCostPtr) this.module._free(colCostPtr);
+      if (colLowerPtr) this.module._free(colLowerPtr);
+      if (colUpperPtr) this.module._free(colUpperPtr);
+      if (rowLowerPtr) this.module._free(rowLowerPtr);
+      if (rowUpperPtr) this.module._free(rowUpperPtr);
+      if (aStartPtr) this.module._free(aStartPtr);
+      if (aIndexPtr) this.module._free(aIndexPtr);
+      if (aValuePtr) this.module._free(aValuePtr);
+      if (qStartPtr) this.module._free(qStartPtr);
+      if (qIndexPtr) this.module._free(qIndexPtr);
+      if (qValuePtr) this.module._free(qValuePtr);
+      if (integralityPtr) this.module._free(integralityPtr);
+    }
+  }
+
+  changeObjectiveSense(sense: number): void {
+    const status = this.bindings.changeObjectiveSense(this.highs, sense);
+    if (status < 0) {
+      throw new HighsError(`Highs_changeObjectiveSense failed with status ${status}`);
+    }
+  }
+
+  changeColCost(col: number, cost: number): void {
+    const status = this.bindings.changeColCost(this.highs, col, cost);
+    if (status < 0) {
+      throw new HighsError(`Highs_changeColCost failed with status ${status}`);
+    }
+  }
+
+  changeColsCostBySet(indices: ArrayLike<number>, costs: ArrayLike<number>): void {
+    const n = indices.length;
+    if (n !== costs.length) {
+      throw new HighsError("changeColsCostBySet requires indices and costs of equal length");
+    }
+    if (n === 0) return;
+    const setPtr = allocInt32(this.module, indices);
+    const costPtr = allocFloat64(this.module, costs);
+    try {
+      const status = this.bindings.changeColsCostBySet(this.highs, n, setPtr, costPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_changeColsCostBySet failed with status ${status}`);
+      }
+    } finally {
+      if (setPtr) this.module._free(setPtr);
+      if (costPtr) this.module._free(costPtr);
+    }
+  }
+
+  changeColBounds(col: number, lower: number, upper: number): void {
+    const status = this.bindings.changeColBounds(this.highs, col, lower, upper);
+    if (status < 0) {
+      throw new HighsError(`Highs_changeColBounds failed with status ${status}`);
+    }
+  }
+
+  changeColsBoundsBySet(
+    indices: ArrayLike<number>,
+    lower: ArrayLike<number>,
+    upper: ArrayLike<number>
+  ): void {
+    const n = indices.length;
+    if (n !== lower.length || n !== upper.length) {
+      throw new HighsError("changeColsBoundsBySet requires indices, lower, and upper of equal length");
+    }
+    if (n === 0) return;
+    const setPtr = allocInt32(this.module, indices);
+    const lowerPtr = allocFloat64(this.module, lower);
+    const upperPtr = allocFloat64(this.module, upper);
+    try {
+      const status = this.bindings.changeColsBoundsBySet(this.highs, n, setPtr, lowerPtr, upperPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_changeColsBoundsBySet failed with status ${status}`);
+      }
+    } finally {
+      if (setPtr) this.module._free(setPtr);
+      if (lowerPtr) this.module._free(lowerPtr);
+      if (upperPtr) this.module._free(upperPtr);
+    }
+  }
+
+  changeRowBounds(row: number, lower: number, upper: number): void {
+    const status = this.bindings.changeRowBounds(this.highs, row, lower, upper);
+    if (status < 0) {
+      throw new HighsError(`Highs_changeRowBounds failed with status ${status}`);
+    }
+  }
+
+  changeRowsBoundsBySet(
+    indices: ArrayLike<number>,
+    lower: ArrayLike<number>,
+    upper: ArrayLike<number>
+  ): void {
+    const n = indices.length;
+    if (n !== lower.length || n !== upper.length) {
+      throw new HighsError("changeRowsBoundsBySet requires indices, lower, and upper of equal length");
+    }
+    if (n === 0) return;
+    const setPtr = allocInt32(this.module, indices);
+    const lowerPtr = allocFloat64(this.module, lower);
+    const upperPtr = allocFloat64(this.module, upper);
+    try {
+      const status = this.bindings.changeRowsBoundsBySet(this.highs, n, setPtr, lowerPtr, upperPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_changeRowsBoundsBySet failed with status ${status}`);
+      }
+    } finally {
+      if (setPtr) this.module._free(setPtr);
+      if (lowerPtr) this.module._free(lowerPtr);
+      if (upperPtr) this.module._free(upperPtr);
+    }
+  }
+
+  addRows(
+    lower: ArrayLike<number>,
+    upper: ArrayLike<number>,
+    starts: ArrayLike<number>,
+    index: ArrayLike<number>,
+    value: ArrayLike<number>
+  ): void {
+    const numNewRow = lower.length;
+    if (upper.length !== numNewRow) {
+      throw new HighsError("addRows requires lower and upper of equal length");
+    }
+    if (index.length !== value.length) {
+      throw new HighsError("addRows requires index and value of equal length");
+    }
+    if (numNewRow === 0) return;
+    const numNewNz = index.length;
+    const lowerPtr = allocFloat64(this.module, lower);
+    const upperPtr = allocFloat64(this.module, upper);
+    const startsPtr = numNewNz > 0 ? allocInt32(this.module, starts) : 0;
+    const indexPtr = numNewNz > 0 ? allocInt32(this.module, index) : 0;
+    const valuePtr = numNewNz > 0 ? allocFloat64(this.module, value) : 0;
+    try {
+      const status = this.bindings.addRows(
+        this.highs,
+        numNewRow,
+        lowerPtr,
+        upperPtr,
+        numNewNz,
+        startsPtr,
+        indexPtr,
+        valuePtr
+      );
+      if (status < 0) {
+        throw new HighsError(`Highs_addRows failed with status ${status}`);
+      }
+    } finally {
+      if (lowerPtr) this.module._free(lowerPtr);
+      if (upperPtr) this.module._free(upperPtr);
+      if (startsPtr) this.module._free(startsPtr);
+      if (indexPtr) this.module._free(indexPtr);
+      if (valuePtr) this.module._free(valuePtr);
+    }
+  }
+
+  addCols(
+    costs: ArrayLike<number>,
+    lower: ArrayLike<number>,
+    upper: ArrayLike<number>,
+    starts: ArrayLike<number>,
+    index: ArrayLike<number>,
+    value: ArrayLike<number>
+  ): void {
+    const numNewCol = costs.length;
+    if (lower.length !== numNewCol || upper.length !== numNewCol) {
+      throw new HighsError("addCols requires costs, lower, and upper of equal length");
+    }
+    if (index.length !== value.length) {
+      throw new HighsError("addCols requires index and value of equal length");
+    }
+    if (numNewCol === 0) return;
+    const numNewNz = index.length;
+    const costsPtr = allocFloat64(this.module, costs);
+    const lowerPtr = allocFloat64(this.module, lower);
+    const upperPtr = allocFloat64(this.module, upper);
+    const startsPtr = numNewNz > 0 ? allocInt32(this.module, starts) : 0;
+    const indexPtr = numNewNz > 0 ? allocInt32(this.module, index) : 0;
+    const valuePtr = numNewNz > 0 ? allocFloat64(this.module, value) : 0;
+    try {
+      const status = this.bindings.addCols(
+        this.highs,
+        numNewCol,
+        costsPtr,
+        lowerPtr,
+        upperPtr,
+        numNewNz,
+        startsPtr,
+        indexPtr,
+        valuePtr
+      );
+      if (status < 0) {
+        throw new HighsError(`Highs_addCols failed with status ${status}`);
+      }
+    } finally {
+      if (costsPtr) this.module._free(costsPtr);
+      if (lowerPtr) this.module._free(lowerPtr);
+      if (upperPtr) this.module._free(upperPtr);
+      if (startsPtr) this.module._free(startsPtr);
+      if (indexPtr) this.module._free(indexPtr);
+      if (valuePtr) this.module._free(valuePtr);
+    }
+  }
+
+  deleteRowsBySet(indices: ArrayLike<number>): void {
+    if (indices.length === 0) return;
+    const setPtr = allocInt32(this.module, indices);
+    try {
+      const status = this.bindings.deleteRowsBySet(this.highs, indices.length, setPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_deleteRowsBySet failed with status ${status}`);
+      }
+    } finally {
+      if (setPtr) this.module._free(setPtr);
+    }
+  }
+
+  deleteColsBySet(indices: ArrayLike<number>): void {
+    if (indices.length === 0) return;
+    const setPtr = allocInt32(this.module, indices);
+    try {
+      const status = this.bindings.deleteColsBySet(this.highs, indices.length, setPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_deleteColsBySet failed with status ${status}`);
+      }
+    } finally {
+      if (setPtr) this.module._free(setPtr);
+    }
+  }
+
+  changeCoeff(row: number, col: number, value: number): void {
+    const status = this.bindings.changeCoeff(this.highs, row, col, value);
+    if (status < 0) {
+      throw new HighsError(`Highs_changeCoeff failed with status ${status}`);
+    }
+  }
+
+  getBasis(): HighsBasis {
+    const dims = this.getDimensions();
+    const colPtr = dims.numCols > 0 ? this.module._malloc(dims.numCols * 4) : 0;
+    const rowPtr = dims.numRows > 0 ? this.module._malloc(dims.numRows * 4) : 0;
+    try {
+      const status = this.bindings.getBasis(this.highs, colPtr, rowPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_getBasis failed with status ${status}`);
+      }
+      return {
+        colStatus: extractInt32Array(this.module, colPtr, dims.numCols),
+        rowStatus: extractInt32Array(this.module, rowPtr, dims.numRows),
+      };
+    } finally {
+      if (colPtr) this.module._free(colPtr);
+      if (rowPtr) this.module._free(rowPtr);
+    }
+  }
+
+  setBasis(colStatus: ArrayLike<number>, rowStatus: ArrayLike<number>): void {
+    const colPtr = allocInt32(this.module, colStatus);
+    const rowPtr = allocInt32(this.module, rowStatus);
+    try {
+      const status = this.bindings.setBasis(this.highs, colPtr, rowPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_setBasis failed with status ${status}`);
+      }
+    } finally {
+      if (colPtr) this.module._free(colPtr);
+      if (rowPtr) this.module._free(rowPtr);
+    }
+  }
+
+  getDualRay(): HighsDualRayResult {
+    const dims = this.getDimensions();
+    const hasPtr = this.module._malloc(4);
+    const valPtr = dims.numRows > 0 ? this.module._malloc(dims.numRows * 8) : 0;
+    try {
+      this.module.setValue(hasPtr, 0, "i32");
+      const status = this.bindings.getDualRay(this.highs, hasPtr, valPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_getDualRay failed with status ${status}`);
+      }
+      const hasDualRay = this.module.getValue(hasPtr, "i32") !== 0;
+      return {
+        hasDualRay,
+        dualRayValue: hasDualRay
+          ? extractFloat64Array(this.module, valPtr, dims.numRows)
+          : new Float64Array(0),
+      };
+    } finally {
+      this.module._free(hasPtr);
+      if (valPtr) this.module._free(valPtr);
+    }
+  }
+
+  getPrimalRay(): HighsPrimalRayResult {
+    const dims = this.getDimensions();
+    const hasPtr = this.module._malloc(4);
+    const valPtr = dims.numCols > 0 ? this.module._malloc(dims.numCols * 8) : 0;
+    try {
+      this.module.setValue(hasPtr, 0, "i32");
+      const status = this.bindings.getPrimalRay(this.highs, hasPtr, valPtr);
+      if (status < 0) {
+        throw new HighsError(`Highs_getPrimalRay failed with status ${status}`);
+      }
+      const hasPrimalRay = this.module.getValue(hasPtr, "i32") !== 0;
+      return {
+        hasPrimalRay,
+        primalRayValue: hasPrimalRay
+          ? extractFloat64Array(this.module, valPtr, dims.numCols)
+          : new Float64Array(0),
+      };
+    } finally {
+      this.module._free(hasPtr);
+      if (valPtr) this.module._free(valPtr);
+    }
+  }
+
+  setSolution(sol: {
+    colValue?: ArrayLike<number>;
+    indices?: ArrayLike<number>;
+    values?: ArrayLike<number>;
+  }): void {
+    if (sol.colValue && sol.colValue.length >= 0) {
+      const ptr = allocFloat64(this.module, sol.colValue);
       try {
-        for (let j = 0; j < numCols; j++) {
-          this.module.setValue(ptr + j * 8, sol.colValue[j], "double");
-        }
         const status = this.bindings.setSolution(this.highs, ptr, 0, 0, 0);
-        if (status !== 0) {
+        if (status < 0) {
           throw new HighsError(`Highs_setSolution failed with status ${status}`);
         }
       } finally {
-        this.module._free(ptr);
+        if (ptr) this.module._free(ptr);
       }
       return;
     }
 
     if (sol.indices && sol.values && sol.indices.length === sol.values.length) {
       const numEntries = sol.indices.length;
-      const idxPtr = this.module._malloc(numEntries * 4);
-      const valPtr = this.module._malloc(numEntries * 8);
+      if (numEntries === 0) return;
+      const idxPtr = allocInt32(this.module, sol.indices);
+      const valPtr = allocFloat64(this.module, sol.values);
       try {
-        for (let k = 0; k < numEntries; k++) {
-          this.module.setValue(idxPtr + k * 4, sol.indices[k], "i32");
-          this.module.setValue(valPtr + k * 8, sol.values[k], "double");
-        }
         const status = this.bindings.setSparseSolution(this.highs, numEntries, idxPtr, valPtr);
-        if (status !== 0) {
+        if (status < 0) {
           throw new HighsError(`Highs_setSparseSolution failed with status ${status}`);
         }
       } finally {
-        this.module._free(idxPtr);
-        this.module._free(valPtr);
+        if (idxPtr) this.module._free(idxPtr);
+        if (valPtr) this.module._free(valPtr);
       }
       return;
     }
@@ -555,6 +1136,26 @@ export class Highs {
       } catch {
         // ignore
       }
+      model.destroy();
+    }
+  }
+
+  withBinaryModel<T>(
+    payload: HighsBinaryModelPayload,
+    action: (m: HighsModel) => T,
+    preOptions?: Record<string, any>
+  ): T {
+    const highsPtr = this.bindings.create();
+    const model = new HighsModel(this.module, this.bindings, highsPtr);
+    try {
+      if (preOptions) {
+        for (const [key, val] of Object.entries(preOptions)) {
+          model.options.set(key, val);
+        }
+      }
+      model.passModel(payload);
+      return action(model);
+    } finally {
       model.destroy();
     }
   }

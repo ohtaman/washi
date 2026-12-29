@@ -11,6 +11,16 @@ vi.mock("../src/modeler/solvers/highs/worker-client.js", async (importOriginal) 
         lpString,
         options?.useWorker ? { ...options, useWorker: false } : options
       ),
+    solveBinary: (
+      payload: Parameters<typeof actual.solveBinary>[0],
+      options?: Parameters<typeof actual.solveBinary>[1],
+      initialSolution?: Parameters<typeof actual.solveBinary>[2]
+    ) =>
+      actual.solveBinary(
+        payload,
+        options?.useWorker ? { ...options, useWorker: false } : options,
+        initialSolution
+      ),
   };
 });
 import { readFileSync } from "node:fs";

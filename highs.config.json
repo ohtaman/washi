@@ -5,12 +5,12 @@
   "emscriptenVersion": "3.1.50",
   "wasm": {
     "path": "public/solvers/highs.wasm",
-    "sha256": "d1c2cb62726e24a739e694f6a40ab433ceb1f3e186df18113bec128da28f8c4f",
+    "sha256": "62a623b46ba9042ea4dc67f1be0f2fb035622f776b52468a869d77e7e88df5e6",
     "downloadUrl": "https://github.com/ohtaman/washi/releases/download/highs-v1.16.0/highs.wasm"
   },
   "runtime": {
     "path": "src/modeler/solvers/highs/runtime.js",
-    "sha256": "2bd77844c41e9c91d0855f9e5e561d3cec2a9553eed8260f1a1f80b19bf52094",
+    "sha256": "05c15c8031f447b2cd2e264bd6543743bc48f9834656debfbb78f9be12cd02d1",
     "downloadUrl": "https://github.com/ohtaman/washi/releases/download/highs-v1.16.0/runtime.js"
   }
 }
