@@ -51,10 +51,8 @@ export async function solve(input: P038Input): Promise<P038Output> {
   // Minimize number of distinct colors used (maxColor + 1 since colors are 0-indexed)
   m.objective(minimize(expr`${maxColor} + 1`));
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    colors: colors.map((v) => Math.round(v.value!) || 0),
-    usedColors: Math.round(m.objectiveValue!) || 0,
+    colors: colors.map((v) => v.value!),
+    usedColors: m.objectiveValue!,
   };
 }

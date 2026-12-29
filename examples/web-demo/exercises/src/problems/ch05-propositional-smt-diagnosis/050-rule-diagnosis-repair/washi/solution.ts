@@ -105,7 +105,7 @@ async function checkRulesSubset(
   const assignment: Record<string, boolean | number> = {};
   if (res.status === "Sat") {
     for (const name of input.boolVars) assignment[name] = Boolean(bools[name].value);
-    for (const spec of input.intVars) assignment[spec.name] = Math.round(ints[spec.name].value!) || 0;
+    for (const spec of input.intVars) assignment[spec.name] = ints[spec.name].value!;
   }
   return { res, assignment };
 }
@@ -165,21 +165,21 @@ export async function solve(input: P050Input): Promise<P050Output> {
 
   await optModel.solve({ solver: "z3" });
 
-  // Extract repaired assignment (rounding integers and normalizing -0 to 0) and violated soft rules
+  // Extract repaired assignment and violated soft rules
   const repairedAssignment: Record<string, boolean | number> = {};
   for (const name of input.boolVars) {
     repairedAssignment[name] = Boolean(bools[name].value);
   }
   for (const spec of input.intVars) {
-    repairedAssignment[spec.name] = Math.round(ints[spec.name].value!) || 0;
+    repairedAssignment[spec.name] = ints[spec.name].value!;
   }
 
   const relaxedRules = input.softRules
-    .filter((_, k) => Math.round(violated[k].value!) === 1)
+    .filter((_, k) => violated[k].value! === 1)
     .map((s) => s.id)
     .sort();
   const repairCost = input.softRules.reduce(
-    (acc, s, k) => acc + (Math.round(violated[k].value!) === 1 ? s.weight : 0),
+    (acc, s, k) => acc + (violated[k].value! === 1 ? s.weight : 0),
     0
   );
 

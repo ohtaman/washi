@@ -58,8 +58,7 @@ export async function solve(input: P067Input): Promise<P067Output> {
   await m.solve();
 
   return {
-    // Round binary flags to strip solver tolerance noise
-    active: active.map((v) => Math.round(v.value!) || 0),
+    active: active.map((v) => v.value!),
     allocations: allocations.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,
   };

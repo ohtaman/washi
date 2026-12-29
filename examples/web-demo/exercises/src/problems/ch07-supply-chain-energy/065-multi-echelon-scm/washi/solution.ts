@@ -70,9 +70,8 @@ export async function solve(input: P065Input): Promise<P065Output> {
   await m.solve();
 
   return {
-    // Round binary facility flags to strip solver tolerance noise
-    openPlants: openPlants.map((v) => Math.round(v.value!) || 0),
-    openDcs: openDcs.map((v) => Math.round(v.value!) || 0),
+    openPlants: openPlants.map((v) => v.value!),
+    openDcs: openDcs.map((v) => v.value!),
     plantToDc: plantToDc.map((row) => row.map((v) => v.value!)),
     dcToCustomer: dcToCustomer.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,

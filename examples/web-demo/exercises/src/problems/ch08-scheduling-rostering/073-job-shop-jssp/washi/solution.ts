@@ -50,8 +50,7 @@ export async function solve(input: P073Input): Promise<P073Output> {
   await m.solve();
 
   return {
-    // Round integer values to eliminate any solver representation noise
-    starts: starts.map((row) => row.map((v) => Math.round(v.value!) || 0)),
-    makespan: Math.round(m.objectiveValue!) || 0,
+    starts: starts.map((row) => row.map((v) => v.value!)),
+    makespan: m.objectiveValue!,
   };
 }

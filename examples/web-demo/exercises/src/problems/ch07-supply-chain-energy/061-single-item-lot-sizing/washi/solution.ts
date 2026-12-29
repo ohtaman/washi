@@ -79,8 +79,7 @@ export async function solve(input: P061Input): Promise<P061Output> {
   });
 
   return {
-    // Round binary values to strip solver tolerance noise (e.g. -0 or 1e-9)
-    setups: setups.map((v) => Math.round(v.value!) || 0),
+    setups: setups.map((v) => v.value!),
     production,
     inventory,
     totalCost: m.objectiveValue!,

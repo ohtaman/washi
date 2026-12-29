@@ -33,10 +33,8 @@ export async function solve(input: P018Input): Promise<P018Output> {
   // Objective: maximize total interest score of selected courses.
   m.objective(maximize(expr`dot(${input.interest}, ${take})`));
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    take: take.map((v) => Math.round(v.value!) || 0),
+    take: take.map((v) => v.value!),
     totalInterest: m.objectiveValue!,
   };
 }

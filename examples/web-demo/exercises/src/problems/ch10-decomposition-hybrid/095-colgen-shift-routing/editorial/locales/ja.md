@@ -58,7 +58,7 @@ const result = await solveColumnGeneration<number[]>({
     if ((await sub.solve()) !== "Optimal") return null;
     const reducedCost = input.baseCost - (sub.objectiveValue ?? 0);
     if (reducedCost >= -1e-5) return null;
-    const pat = a.map((v) => Math.round(v.value ?? 0));
+    const pat = a.map((v) => v.value ?? 0);
     const cost =
       input.baseCost + pat.reduce((acc, v, d) => acc + v * input.shiftCosts[d], 0);
     const coefficients = Object.fromEntries(

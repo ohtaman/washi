@@ -44,10 +44,8 @@ export async function solve(input: P053Input): Promise<P053Output> {
     minimize(sum(x.map((v, i) => expr`${input.edges[i].cost} * ${v}`)))
   );
   await m.solve();
-
-  // Round binary indicators to clean integers and normalize -0 to 0
   return {
-    selected: x.map((v) => Math.round(v.value!) || 0),
+    selected: x.map((v) => v.value!),
     totalCost: m.objectiveValue!,
   };
 }

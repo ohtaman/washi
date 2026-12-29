@@ -34,10 +34,8 @@ export async function solve(input: P031Input): Promise<P031Output> {
   // Minimize total placement cost using element indexing (at) into each row
   m.objective(minimize(sum(input.costMatrix.map((row, r) => at(row, cols[r])))));
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    cols: cols.map((v) => Math.round(v.value!) || 0),
-    totalCost: Math.round(m.objectiveValue!) || 0,
+    cols: cols.map((v) => v.value!),
+    totalCost: m.objectiveValue!,
   };
 }

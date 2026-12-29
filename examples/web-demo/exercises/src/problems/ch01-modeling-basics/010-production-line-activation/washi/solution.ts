@@ -39,10 +39,8 @@ export async function solve(input: P010Input): Promise<P010Output> {
     )
   );
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    open: open.map((v) => Math.round(v.value!) || 0),
+    open: open.map((v) => v.value!),
     quantities: quantities.map((v) => v.value!),
     netProfit: m.objectiveValue!,
   };

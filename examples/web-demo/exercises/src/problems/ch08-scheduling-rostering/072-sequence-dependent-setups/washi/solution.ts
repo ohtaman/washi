@@ -60,11 +60,11 @@ export async function solve(input: P072Input): Promise<P072Output> {
   m.objective(minimize(sum(tardiness)));
   await m.solve();
 
-  // Reconstruct job sequence starting from dummy depot node n (rounding binary arcs for tolerance safety)
+  // Reconstruct job sequence starting from dummy depot node n
   const order: number[] = [];
   let cur = n;
   for (let k = 0; k < n; k++) {
-    cur = x[cur].findIndex((v) => v !== null && Math.round(v.value!) === 1);
+    cur = x[cur].findIndex((v) => v !== null && v.value! === 1);
     order.push(cur);
   }
 

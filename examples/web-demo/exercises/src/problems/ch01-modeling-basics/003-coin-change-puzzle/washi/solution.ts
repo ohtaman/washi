@@ -28,10 +28,8 @@ export async function solve(input: P003Input): Promise<P003Output> {
   // Objective: minimize total number of coins used.
   m.objective(minimize(expr`sum(${counts})`));
   await m.solve();
-
-  // Round to eliminate tiny solver tolerances and normalize -0 to 0.
   return {
-    counts: counts.map((v) => Math.round(v.value!) || 0),
-    totalCoins: Math.round(m.objectiveValue!) || 0,
+    counts: counts.map((v) => v.value!),
+    totalCoins: m.objectiveValue!,
   };
 }

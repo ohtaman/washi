@@ -22,10 +22,8 @@ export async function solve(input: P006Input): Promise<P006Output> {
   // Objective: maximize total value of selected projects.
   m.objective(maximize(expr`dot(${input.values}, ${selected})`));
   await m.solve();
-
-  // Round binary values to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    selected: selected.map((v) => Math.round(v.value!) || 0),
+    selected: selected.map((v) => v.value!),
     totalValue: m.objectiveValue!,
   };
 }

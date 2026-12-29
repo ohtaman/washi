@@ -87,8 +87,7 @@ export async function solve(input: P070Input): Promise<P070Output> {
   await m.solve();
 
   return {
-    // Round binary setup flags to strip solver tolerance noise
-    setups: setups.map((v) => Math.round(v.value!) || 0),
+    setups: setups.map((v) => v.value!),
     production: production.map((v) => v.value!),
     inventory: inventory.map((v) => v.value!),
     charge: charge.map((v) => v.value!),

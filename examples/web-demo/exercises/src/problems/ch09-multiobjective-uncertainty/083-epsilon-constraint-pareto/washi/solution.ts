@@ -32,9 +32,7 @@ export async function solve(input: P083Input): Promise<P083Output> {
     // Maximize profit for the given emission cap
     m.objective(maximize(expr`dot(${input.profits}, ${x})`));
     await m.solve();
-
-    // Round binary solver values to clean 0/1 integers
-    selections.push(x.map((v) => Math.round(v.value!) || 0));
+    selections.push(x.map((v) => v.value!));
     frontierProfits.push(m.objectiveValue!);
   }
 

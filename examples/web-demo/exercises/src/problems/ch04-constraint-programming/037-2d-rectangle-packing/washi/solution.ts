@@ -45,11 +45,9 @@ export async function solve(input: P037Input): Promise<P037Output> {
     minimize(max(y.map((yi, i) => expr`${yi} + ${input.heights[i]}`)))
   );
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    x: x.map((v) => Math.round(v.value!) || 0),
-    y: y.map((v) => Math.round(v.value!) || 0),
-    height: Math.round(m.objectiveValue!) || 0,
+    x: x.map((v) => v.value!),
+    y: y.map((v) => v.value!),
+    height: m.objectiveValue!,
   };
 }

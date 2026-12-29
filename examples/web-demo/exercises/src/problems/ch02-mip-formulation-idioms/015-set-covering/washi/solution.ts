@@ -27,10 +27,8 @@ export async function solve(input: P015Input): Promise<P015Output> {
   // Objective: minimize total cost of selected sets.
   m.objective(minimize(expr`dot(${input.costs}, ${selected})`));
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    selected: selected.map((v) => Math.round(v.value!) || 0),
+    selected: selected.map((v) => v.value!),
     totalCost: m.objectiveValue!,
   };
 }

@@ -43,11 +43,11 @@ export async function solve(input: P091Input): Promise<P091Output> {
   await m.relax();
   const lpBound = m.objectiveValue!;
 
-  // Solve the full MIP and round binary indicators
+  // Solve the full MIP
   await m.solve();
 
   return {
-    open: open.map((v) => Math.round(v.value!) || 0),
+    open: open.map((v) => v.value!),
     quantities: quantities.map((v) => v.value!),
     totalCost: m.objectiveValue!,
     lpBound,

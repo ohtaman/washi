@@ -37,7 +37,7 @@ const res = await master.solveBenders({
   theta,
   gapTolerance: 1e-5,
   subproblem: async ({ getMasterValue }) => {
-    const yBar = open.map((v) => Math.round(getMasterValue(v)) || 0);
+    const yBar = open.map((v) => getMasterValue(v));
     if (sumCap(yBar) < totalDemand - 1e-6) {
       const p1 = buildShippingLp(input, yBar, true);
       await p1.sub.solve();

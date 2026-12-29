@@ -73,11 +73,9 @@ export async function solve(input: P055Input): Promise<P055Output> {
     )
   );
   await m.solve();
-
-  // Round binary indicators to clean integers and normalize -0 to 0
   return {
-    selectedNodes: y.map((v) => Math.round(v.value!) || 0),
-    selectedEdges: w.map((v) => Math.round(v.value!) || 0),
+    selectedNodes: y.map((v) => v.value!),
+    selectedEdges: w.map((v) => v.value!),
     netValue: m.objectiveValue!,
   };
 }
