@@ -39,7 +39,7 @@ jobs:
           cache: npm
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -54,6 +54,9 @@ jobs:
             node scripts/ensure-pumpkin-wasm.mjs --set-version "$PUMPKIN_VERSION_OVERRIDE"
           fi
           npm run build:pumpkin-wasm
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Verify WebAssembly solver execution
         run: npm test
