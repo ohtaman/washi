@@ -116,11 +116,11 @@ export async function solve(input: P060Input): Promise<P060Output> {
   // Reconstruct each territory's closed TSP tour starting from its hub
   const territories: P060Territory[] = [];
   for (let k = 0; k < K; k++) {
-    const hub = h.findIndex((row) => Math.round(row[k].value!) === 1);
+    const hub = h.findIndex((row) => row[k].value! === 1);
     const tour = [hub];
     let cur = hub;
     while (true) {
-      const nxt = x[cur].findIndex((v) => v !== null && Math.round(v.value!) === 1);
+      const nxt = x[cur].findIndex((v) => v !== null && v.value! === 1);
       tour.push(nxt);
       if (nxt === hub) break;
       cur = nxt;

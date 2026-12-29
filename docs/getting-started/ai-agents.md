@@ -237,15 +237,15 @@ m.indicator(b, expr`${x} <= 50`, { activeValue: 1, name: "cap_when_b" });
 
 For full examples, see [`docs/guide/decomposition.md`](https://github.com/ohtaman/washi/blob/main/docs/guide/decomposition.md). `master.solveColumnGeneration(...)`, `m.relax()`, and `master.solveBenders(...)` auto-cut `sub.link(...)` mode require an LP-dual solver (**HiGHS** or **GLPK**; `Pumpkin` and `Z3` do not support LP duals or `relax: true`); manual `BendersCut` mode only calls `master.solve()`. Both helpers are also exported standalone.
 
-- **Column Generation**: `await master.solveColumnGeneration({ pricing, finalizeAsMIP?, reducedCostTolerance?, maxIterations?, solver?, solverOptions?, onIteration? })`
+- **Column Generation**: `await master.solveColumnGeneration({ pricing, finalizeAsMIP?, autoPhaseI?, artificialPenalty?, reducedCostTolerance?, maxIterations?, solver?, solverOptions?, onIteration? })`
   - `pricing` receives `{ duals, getDual, iteration, master, masterSolution, reducedCostTolerance }` and returns `ColumnProposal | ColumnProposal[] | null`.
   - Reduced cost (`cost - sum(pi_i * a_i)`) is computed and filtered automatically when `proposal.reducedCost` is omitted; `proposal.type` defaults to `"Continuous"`.
-  - Initial RMP LP relaxation must be feasible and bounded (no Phase-I artificials); `finalizeAsMIP: true` (default) runs a root-node Price-and-Branch heuristic rather than exact Branch-and-Price.
+  - Automatic Phase-I (`autoPhaseI: true`, default) injects temporary penalized artificial slacks when the initial RMP is empty or infeasible and removes them before finalizing (reporting `"Infeasible"` honestly if any artificial remains positive); `finalizeAsMIP: true` (default) runs a root-node Price-and-Branch heuristic rather than exact Branch-and-Price.
 - **Benders Decomposition**: `await master.solveBenders({ subproblem, theta?, gapTolerance?, maxIterations?, solver?, solverOptions?, onIteration? })`
-  - `subproblem` receives `{ iteration, masterValues, getMasterValue, masterObjective, lowerBound, upperBound, master }` and returns either a continuous LP `Model` using `sub.link(constraint)` (optimality cuts only; throws on infeasible subproblem) or manual `BendersCut | BendersCut[] | null` (`{ kind: "optimality" | "feasibility", constraint, name?, subproblemObjective? }`).
-  - Auto-`theta` assumes a `Minimize` master with `lb: 0`; for `Maximize` or negative subproblem costs, declare `theta` on `master`, include it in `master.objective(...)`, and pass `{ theta }`.
-  - Manual `BendersCut.subproblemObjective` expects **Stage-1 direct cost (excluding `theta`) + Stage-2 cost**, not Stage-2 subproblem cost alone.
-- **Low-level primitives**: `await m.relax()`, `c.dual` / `m.solution?.duals[name]`, `m.column({ cost, coefficients, type?, lb?, ub?, name? })`, and `c.addTerm(v, coeff)` / `c.setTerm(v, coeff)`.
+  - `subproblem` receives `{ iteration, masterValues, getMasterValue, masterObjective, masterDirectObjective, lowerBound, upperBound, master }` and returns either a continuous LP `Model` using `sub.link(constraint)` (automatically generating both optimality cuts and Phase-I feasibility cuts when infeasible) or manual `BendersCut | BendersCut[] | null` (`{ kind: "optimality" | "feasibility", constraint, name?, stage2Objective?, totalObjective?, subproblemObjective? }`).
+  - Auto-`theta` assumes a `Minimize` master with `lb: 0`; for `Maximize` or negative subproblem costs, declare `theta` on `master`, include it in `master.objective(...)`, and pass `{ theta }` (master and subproblem must share the same objective sense).
+  - For manual optimality cuts, prefer `stage2Objective` (Stage-2 cost alone; `solveBenders()` adds `masterDirectObjective` automatically) or `totalObjective` (combined Stage-1 excluding `theta` + Stage-2); legacy `subproblemObjective` remains an alias for `totalObjective`.
+- **Low-level primitives**: `await m.relax()` (LP relaxation for duals), `c.dual` / `m.solution?.duals[name]`, `m.column({ cost, coefficients, type?, lb?, ub?, name? })`, and `c.addTerm(v, coeff)` / `c.setTerm(v, coeff)`.
 
 ---
 

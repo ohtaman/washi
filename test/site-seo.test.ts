@@ -202,14 +202,12 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
       expect(url.startsWith("https://washi.ohtaman.dev/washi/")).toBe(false);
     }
 
-    // Verify key localized and canonical doc routes are present
+    // Verify key localized and canonical doc routes are present (en and ja only; /zh/ is noindex and excluded)
     expect(locMatches).toContain("https://washi.ohtaman.dev/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/ja/");
-    expect(locMatches).toContain("https://washi.ohtaman.dev/zh/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/getting-started/");
     expect(locMatches).toContain("https://washi.ohtaman.dev/getting-started/coding-agents");
     expect(locMatches).toContain("https://washi.ohtaman.dev/ja/getting-started/coding-agents");
-    expect(locMatches).toContain("https://washi.ohtaman.dev/zh/getting-started/coding-agents");
     expect(locMatches).toContain("https://washi.ohtaman.dev/guide/variables");
     expect(locMatches).toContain("https://washi.ohtaman.dev/guide/constraint-programming");
     expect(locMatches).toContain("https://washi.ohtaman.dev/guide/decomposition");
@@ -217,6 +215,12 @@ describe("Site SEO: Sitemap and robots.txt configuration", () => {
     expect(locMatches).toContain("https://washi.ohtaman.dev/solvers/pumpkin");
     expect(locMatches).toContain("https://washi.ohtaman.dev/examples/production");
     expect(locMatches).toContain("https://washi.ohtaman.dev/examples/project-scheduling");
+
+    // Ensure /zh/ URLs, zh-CN alternate links, and unreviewed ?id= exercise routes are excluded from sitemap.xml
+    expect(locMatches.some((url) => url.startsWith("https://washi.ohtaman.dev/zh/"))).toBe(false);
+    expect(locMatches.some((url) => url.includes("?id="))).toBe(false);
+    expect(sitemap).not.toContain('hreflang="zh-CN"');
+    expect(sitemap).not.toContain("https://washi.ohtaman.dev/zh/");
 
     // Verify interactive Playground, Exercises, Apps, and Games routes are included in sitemap.xml
     expect(locMatches).toContain("https://washi.ohtaman.dev/demo/");
@@ -589,7 +593,7 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     ]);
   });
 
-  it("emits localized hreflang alternates (en, ja, zh-CN, x-default) via transformHead", async () => {
+  it("emits reciprocal en/ja/x-default hreflang without zh-CN and emits noindex without hreflang for zh/ via transformHead", async () => {
     type TransformCtx = Parameters<NonNullable<typeof vitepressConfig.transformHead>>[0];
     const runTransformHead = async (relativePath: string, isNotFound = false): Promise<HeadConfig[]> => {
       const pageData: PageData = {
@@ -607,17 +611,28 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       return (await vitepressConfig.transformHead!({ pageData, siteData } as TransformCtx)) ?? [];
     };
 
-    // Root index across EN, JA, ZH must emit identical hreflang cluster
-    for (const indexRel of ["index.md", "ja/index.md", "zh/index.md"]) {
+    const hasHreflang = (head: HeadConfig[], lang?: string): boolean =>
+      head.some(
+        (entry) =>
+          entry[0] === "link" &&
+          typeof entry[1] === "object" &&
+          entry[1].rel === "alternate" &&
+          "hreflang" in entry[1] &&
+          (lang === undefined || entry[1].hreflang === lang)
+      );
+
+    // Root index across EN and JA must emit reciprocal en/ja/x-default without zh-CN or robots noindex
+    for (const indexRel of ["index.md", "ja/index.md"]) {
       const head = await runTransformHead(indexRel);
       expect(head).toContainEqual(["link", { rel: "alternate", hreflang: "en", href: "https://washi.ohtaman.dev/" }]);
       expect(head).toContainEqual(["link", { rel: "alternate", hreflang: "ja", href: "https://washi.ohtaman.dev/ja/" }]);
-      expect(head).toContainEqual(["link", { rel: "alternate", hreflang: "zh-CN", href: "https://washi.ohtaman.dev/zh/" }]);
       expect(head).toContainEqual(["link", { rel: "alternate", hreflang: "x-default", href: "https://washi.ohtaman.dev/" }]);
+      expect(hasHreflang(head, "zh-CN")).toBe(false);
+      expect(head).not.toContainEqual(["meta", { name: "robots", content: "noindex, follow" }]);
     }
 
-    // Nested guide route across EN, JA, ZH
-    for (const guideRel of ["guide/variables.md", "ja/guide/variables.md", "zh/guide/variables.md"]) {
+    // Nested guide route across EN and JA
+    for (const guideRel of ["guide/variables.md", "ja/guide/variables.md"]) {
       const head = await runTransformHead(guideRel);
       expect(head).toContainEqual([
         "link",
@@ -629,20 +644,13 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       ]);
       expect(head).toContainEqual([
         "link",
-        { rel: "alternate", hreflang: "zh-CN", href: "https://washi.ohtaman.dev/zh/guide/variables" },
-      ]);
-      expect(head).toContainEqual([
-        "link",
         { rel: "alternate", hreflang: "x-default", href: "https://washi.ohtaman.dev/guide/variables" },
       ]);
+      expect(hasHreflang(head, "zh-CN")).toBe(false);
     }
 
-    // Human coding-agents guide across EN, JA, ZH
-    for (const codingRel of [
-      "getting-started/coding-agents.md",
-      "ja/getting-started/coding-agents.md",
-      "zh/getting-started/coding-agents.md",
-    ]) {
+    // Human coding-agents guide across EN and JA
+    for (const codingRel of ["getting-started/coding-agents.md", "ja/getting-started/coding-agents.md"]) {
       const head = await runTransformHead(codingRel);
       expect(head).toContainEqual([
         "link",
@@ -654,12 +662,21 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       ]);
       expect(head).toContainEqual([
         "link",
-        { rel: "alternate", hreflang: "zh-CN", href: "https://washi.ohtaman.dev/zh/getting-started/coding-agents" },
-      ]);
-      expect(head).toContainEqual([
-        "link",
         { rel: "alternate", hreflang: "x-default", href: "https://washi.ohtaman.dev/getting-started/coding-agents" },
       ]);
+      expect(hasHreflang(head, "zh-CN")).toBe(false);
+    }
+
+    // zh/ pages must emit noindex, follow and omit all hreflang alternate links while keeping self-canonical
+    for (const [zhRel, expectedCanonical] of [
+      ["zh/index.md", "https://washi.ohtaman.dev/zh/"],
+      ["zh/guide/variables.md", "https://washi.ohtaman.dev/zh/guide/variables"],
+      ["zh/getting-started/coding-agents.md", "https://washi.ohtaman.dev/zh/getting-started/coding-agents"],
+    ] as const) {
+      const head = await runTransformHead(zhRel);
+      expect(head).toContainEqual(["meta", { name: "robots", content: "noindex, follow" }]);
+      expect(head).toContainEqual(["link", { rel: "canonical", href: expectedCanonical }]);
+      expect(hasHreflang(head)).toBe(false);
     }
 
     // Canonical-only EN ai-agents guide emits en and x-default without removed ja/zh-CN alternates
@@ -672,25 +689,101 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       "link",
       { rel: "alternate", hreflang: "x-default", href: "https://washi.ohtaman.dev/getting-started/ai-agents" },
     ]);
-    expect(
-      aiAgentsHead.some(
-        (entry) =>
-          entry[0] === "link" &&
-          typeof entry[1] === "object" &&
-          (entry[1].hreflang === "ja" || entry[1].hreflang === "zh-CN")
-      )
-    ).toBe(false);
+    expect(hasHreflang(aiAgentsHead, "ja")).toBe(false);
+    expect(hasHreflang(aiAgentsHead, "zh-CN")).toBe(false);
 
     // 404 / non-existent route must not emit hreflang tags
     const notFoundHead = await runTransformHead("404.md", true);
-    expect(
-      notFoundHead.some(
-        (entry) =>
-          entry[0] === "link" &&
-          typeof entry[1] === "object" &&
-          "hreflang" in entry[1]
-      )
-    ).toBe(false);
+    expect(hasHreflang(notFoundHead)).toBe(false);
+  });
+
+  it("filters /zh/ items and zh-CN alternate links in sitemap.transformItems", async () => {
+    const transformItems = vitepressConfig.sitemap?.transformItems;
+    expect(typeof transformItems).toBe("function");
+
+    const sampleItems = [
+      {
+        url: "",
+        links: [
+          { url: "", lang: "en" },
+          { url: "ja/", lang: "ja" },
+          { url: "zh/", lang: "zh-CN" },
+        ],
+      },
+      {
+        url: "ja/",
+        links: [
+          { url: "", lang: "en" },
+          { url: "ja/", lang: "ja" },
+          { url: "zh/", lang: "zh-CN" },
+        ],
+      },
+      {
+        url: "zh/",
+        links: [
+          { url: "", lang: "en" },
+          { url: "ja/", lang: "ja" },
+          { url: "zh/", lang: "zh-CN" },
+        ],
+      },
+      {
+        url: "zh/guide/variables",
+        links: [
+          { url: "guide/variables", lang: "en" },
+          { url: "ja/guide/variables", lang: "ja" },
+          { url: "zh/guide/variables", lang: "zh-CN" },
+        ],
+      },
+      {
+        url: "en-and-zh-only",
+        links: [
+          { url: "en-and-zh-only", lang: "en" },
+          { url: "zh/en-and-zh-only", lang: "zh-CN" },
+        ],
+      },
+      {
+        url: "getting-started/ai-agents",
+      },
+    ];
+
+    const transformed = await transformItems!(sampleItems);
+    expect(transformed.map((item) => item.url)).toEqual([
+      "",
+      "ja/",
+      "en-and-zh-only",
+      "getting-started/ai-agents",
+    ]);
+
+    const rootItem = transformed.find((item) => item.url === "")!;
+    expect(rootItem.links).toEqual([
+      { url: "", lang: "en" },
+      { url: "ja/", lang: "ja" },
+    ]);
+
+    const jaItem = transformed.find((item) => item.url === "ja/")!;
+    expect(jaItem.links).toEqual([
+      { url: "", lang: "en" },
+      { url: "ja/", lang: "ja" },
+    ]);
+
+    const singleRemainingLinkItem = transformed.find((item) => item.url === "en-and-zh-only")!;
+    expect(singleRemainingLinkItem.links).toBeUndefined();
+  });
+
+  it("provides factual static semantic fallback HTML inside #app in examples/web-demo/exercises/index.html", () => {
+    const exercisesHtmlPath = path.resolve(rootDir, "examples/web-demo/exercises/index.html");
+    const html = fs.readFileSync(exercisesHtmlPath, "utf-8");
+    const appMatch = html.match(/<div id="app">([\s\S]*?)<\/div>/);
+    expect(appMatch).not.toBeNull();
+    const fallback = appMatch![1].trim();
+    expect(fallback.length).toBeGreaterThan(100);
+    expect(fallback).toContain("<main");
+    expect(fallback).toContain("<h1>");
+    expect(fallback).toContain('href="/"');
+    expect(fallback).toContain('href="/getting-started/"');
+    expect(fallback).toMatch(/LP|MIP|QP|CP|SMT/);
+    expect(fallback).toContain("WaSHI");
+    expect(fallback).toContain("PuLP");
   });
 
   it("injects Google Tag scripts (gtag.js for G-/GT-, gtm.js for GTM-) only when GOOGLE_TAG_ID is configured and wires deploy-demo.yml via vars.GOOGLE_TAG_ID", async () => {
@@ -1122,7 +1215,11 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
     expect(fs.existsSync(path.resolve(siteDistPath, "getting-started/coding-agents.md"))).toBe(true);
     const jaCodingAgentsHtml = fs.readFileSync(path.resolve(siteDistPath, "ja/getting-started/coding-agents.html"), "utf-8");
     expect(jaCodingAgentsHtml).toMatch(/<title>[^<]+ \| WaSHI — TypeScript \u6570\u7406\u6700\u9069\u5316\u30e2\u30c7\u30e9\u30fc<\/title>/);
-    expect(fs.existsSync(path.resolve(siteDistPath, "zh/getting-started/coding-agents.html"))).toBe(true);
+    const zhCodingAgentsPath = path.resolve(siteDistPath, "zh/getting-started/coding-agents.html");
+    expect(fs.existsSync(zhCodingAgentsPath)).toBe(true);
+    const zhCodingAgentsHtml = fs.readFileSync(zhCodingAgentsPath, "utf-8");
+    expect(zhCodingAgentsHtml).toContain('meta name="robots" content="noindex, follow"');
+    expect(zhCodingAgentsHtml).not.toContain("hreflang=");
 
     // Removed pages must not exist in built dist/site
     expect(fs.existsSync(path.resolve(siteDistPath, "getting-started/ecosystem.html"))).toBe(false);
@@ -1144,16 +1241,25 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       expect(html).not.toContain('type="text/markdown"');
     }
 
+    // Verify EN and JA homepages emit clean reciprocal hreflang without zh-CN or noindex
+    for (const html of [enHtml, jaHtml]) {
+      expect(html).toContain('hreflang="en" href="https://washi.ohtaman.dev/"');
+      expect(html).toContain('hreflang="ja" href="https://washi.ohtaman.dev/ja/"');
+      expect(html).toContain('hreflang="x-default" href="https://washi.ohtaman.dev/"');
+      expect(html).not.toContain('hreflang="zh-CN"');
+      expect(html).not.toContain("noindex");
+    }
+
+    // Verify ZH homepage remains live for human readers, emits noindex, follow, and omits hreflang
+    expect(zhHtml).toContain('meta name="robots" content="noindex, follow"');
+    expect(zhHtml).not.toContain("hreflang=");
+
     // Verify homepages link directly (1 hop) to Playground, Apps, Games, and newly added doc pages
     for (const [html, exercisesQuery] of [
       [enHtml, ""],
       [jaHtml, "?lang=ja"],
       [zhHtml, "?lang=zh"],
     ] as const) {
-      expect(html).toContain('hreflang="en" href="https://washi.ohtaman.dev/"');
-      expect(html).toContain('hreflang="ja" href="https://washi.ohtaman.dev/ja/"');
-      expect(html).toContain('hreflang="zh-CN" href="https://washi.ohtaman.dev/zh/"');
-      expect(html).toContain('hreflang="x-default" href="https://washi.ohtaman.dev/"');
       expect(html).toContain('href="/demo/" target="_self"');
       expect(html).toContain(`href="/exercises/${exercisesQuery}" target="_self"`);
       expect(html).not.toContain("/apps/ai-shift/");
@@ -1192,6 +1298,11 @@ describe("Site SEO: Meta tags, Open Graph, Twitter Cards, and Positioning Taglin
       const entryHtml = fs.readFileSync(path.resolve(siteDistPath, subpath, "index.html"), "utf-8");
       expect(entryHtml).toContain(`link rel="canonical" href="https://washi.ohtaman.dev/${subpath}/"`);
       expect(entryHtml).not.toContain('"/washi/');
+      if (subpath === "exercises") {
+        expect(entryHtml).toMatch(/<div id="app">[\s\S]*<main[\s\S]*<h1>[\s\S]*<\/main>[\s\S]*<\/div>/);
+        expect(entryHtml).toContain('href="/"');
+        expect(entryHtml).toContain('href="/getting-started/"');
+      }
       entryHtmlList.push(entryHtml);
     }
 

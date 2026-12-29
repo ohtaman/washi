@@ -62,9 +62,9 @@ export async function solve(input: P030Input): Promise<P030Output> {
   );
   await m.solve();
 
-  // Round binary/linearized indicators to eliminate solver tolerance noise and normalize -0 to 0.
+  // Binary selected values are auto-normalized by WaSHI; round continuous McCormick pairProducts to clean 0/1.
   return {
-    selected: selected.map((v) => Math.round(v.value!) || 0),
+    selected: selected.map((v) => v.value!),
     pairProducts: pairProducts.map((v) => Math.round(v.value!) || 0),
     peakLoad: peakLoad.value!,
     totalCost: m.objectiveValue!,

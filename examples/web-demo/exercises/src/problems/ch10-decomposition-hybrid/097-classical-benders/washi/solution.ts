@@ -81,8 +81,8 @@ export async function solve(input: P097Input): Promise<P097Output> {
     maxIterations: 150,
     gapTolerance: 1e-5,
     subproblem: async ({ getMasterValue }): Promise<BendersCut | null> => {
-      // Round master binary solution before passing capacities to the LP subproblem
-      const yBar = open.map((v) => Math.round(getMasterValue(v)) || 0);
+      // Extract master binary solution before passing capacities to the LP subproblem
+      const yBar = open.map((v) => getMasterValue(v));
       const totalOpenCap = yBar.reduce((acc, y, i) => acc + input.capacities[i] * y, 0);
       const totalDemand = input.demands.reduce((acc, d) => acc + d, 0);
 
@@ -153,7 +153,7 @@ export async function solve(input: P097Input): Promise<P097Output> {
   });
 
   // Recover optimal shipments by solving the shipping LP once more at the optimal open vector
-  const optOpen = open.map((v) => Math.round(bendersRes.values[v.name] ?? 0) || 0);
+  const optOpen = open.map((v) => bendersRes.values[v.name] ?? 0);
   const finalShip = buildShippingLp(input, optOpen, false);
   await finalShip.sub.solve();
 

@@ -78,11 +78,9 @@ export async function solve(input: P090Input): Promise<P090Output> {
   );
   m.objective(minimize(expr`dot(${input.fixedCosts}, ${y}) + ${stage2Expected}`));
   await m.solve();
-
-  // Round binary values to clean 0/1 integers
   return {
-    committed: y.map((v) => Math.round(v.value!) || 0),
-    recovered: w.map((row) => row.map((v) => Math.round(v.value!) || 0)),
+    committed: y.map((v) => v.value!),
+    recovered: w.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,
   };
 }

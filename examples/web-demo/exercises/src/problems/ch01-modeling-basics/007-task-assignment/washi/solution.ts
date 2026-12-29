@@ -27,10 +27,8 @@ export async function solve(input: P007Input): Promise<P007Output> {
   );
   m.objective(minimize(totalExpr));
   await m.solve();
-
-  // Round before comparing to 1 to guard against floating-point tolerances (e.g., 0.999999999).
   return {
-    assignment: x.map((row) => row.findIndex((cell) => Math.round(cell.value!) === 1)),
+    assignment: x.map((row) => row.findIndex((cell) => cell.value! === 1)),
     totalCost: m.objectiveValue!,
   };
 }

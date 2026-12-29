@@ -1,0 +1,67 @@
+name: Refresh Context7 Docs
+
+on:
+  release:
+    types: [published]
+  push:
+    branches:
+      - main
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "skills/**"
+      - "llms*.txt"
+      - "context7.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: context7-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh Context7 documentation
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CONTEXT7_API_KEY:-}" ]; then
+            echo "CONTEXT7_API_KEY secret is not configured; skipping Context7 documentation refresh."
+            exit 0
+          fi
+          if [ -z "${GITHUB_REPOSITORY:-}" ]; then
+            echo "GITHUB_REPOSITORY is not set." >&2
+            exit 1
+          fi
+          response_body="$(mktemp)"
+          trap 'rm -f "$response_body"' EXIT
+          payload="$(jq -nc --arg libraryName "/${GITHUB_REPOSITORY}" '{libraryName: $libraryName}')"
+          http_code="$(
+            curl -sS --connect-timeout 10 --max-time 30 \
+              -o "$response_body" \
+              -w "%{http_code}" \
+              -X POST "https://context7.com/api/v1/refresh" \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer ${CONTEXT7_API_KEY}" \
+              -d "$payload"
+          )"
+          case "$http_code" in
+            2[0-9][0-9])
+              echo "Context7 refresh succeeded (HTTP ${http_code}):"
+              cat "$response_body"
+              echo ""
+              ;;
+            *)
+              echo "Context7 refresh failed with HTTP ${http_code}:" >&2
+              cat "$response_body" >&2
+              echo "" >&2
+              exit 1
+              ;;
+          esac

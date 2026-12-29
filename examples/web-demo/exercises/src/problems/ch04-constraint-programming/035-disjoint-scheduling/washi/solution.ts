@@ -53,10 +53,8 @@ export async function solve(input: P035Input): Promise<P035Output> {
     minimize(max(starts.map((s, i) => expr`${s} + ${input.durations[i]}`)))
   );
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    starts: starts.map((v) => Math.round(v.value!) || 0),
-    makespan: Math.round(m.objectiveValue!) || 0,
+    starts: starts.map((v) => v.value!),
+    makespan: m.objectiveValue!,
   };
 }

@@ -34,7 +34,7 @@ m1.constraint(x.map((row) => expr`${sum(row)} == 1`));
 m1.constraint(Array.from({ length: n }, (_, r) => expr`${sum(x.map((row) => row[r]))} == 1`));
 m1.objective(maximize(sum(x.flatMap((row, i) => row.map((v, r) => expr`${input.valuations[i][r]} * ${v}`)))));
 await m1.solve();
-const assignment = x.map((row) => row.findIndex((v) => Math.round(v.value!) === 1));
+const assignment = x.map((row) => row.findIndex((v) => v.value! === 1));
 
 // 第二阶段：无嫉妒最大最小剩余 LP
 const rents = m2.continuous(n, { lb: 0, prefix: "rent" });

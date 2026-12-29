@@ -110,11 +110,9 @@ export async function solve(input: P040Input): Promise<P040Output> {
     )
   );
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    starts: starts.map((v) => Math.round(v.value!) || 0),
-    modes: modes.map((v) => Math.round(v.value!) || 0),
-    makespan: Math.round(m.objectiveValue!) || 0,
+    starts: starts.map((v) => v.value!),
+    modes: modes.map((v) => v.value!),
+    makespan: m.objectiveValue!,
   };
 }

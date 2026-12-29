@@ -135,7 +135,7 @@ export async function solve(input: P058Input): Promise<P058Output> {
   for (let k = 0; k < K; k++) {
     let start = -1;
     for (let j = 1; j < n; j++) {
-      if (Math.round(x[0][j]![k].value!) === 1) {
+      if (x[0][j]![k].value! === 1) {
         start = j;
         break;
       }
@@ -146,7 +146,7 @@ export async function solve(input: P058Input): Promise<P058Output> {
     while (cur !== 0) {
       let nxt = 0;
       for (let j = 0; j < n; j++) {
-        if (j !== cur && Math.round(x[cur][j]![k].value!) === 1) {
+        if (j !== cur && x[cur][j]![k].value! === 1) {
           nxt = j;
           break;
         }

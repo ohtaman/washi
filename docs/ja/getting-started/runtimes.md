@@ -102,6 +102,7 @@ await m.solve({ useWorker: true });
 ブラウザ配信でカスタムパスから `.wasm` を読み込む場合は、グローバルまたは呼び出しごとに URL を上書きできます。HiGHS の `setHighsWasmUrl()`（`@ohtaman/washi/solvers/highs`）と `{ wasmUrl }` はブラウザ専用で Node.js では無視されます。Pumpkin（`@ohtaman/washi/solvers/pumpkin` の `setPumpkinWasmUrl()`）は Node.js で `file://` URL にも対応します。非同梱のオプション **Z3**（`z3-solver`）をブラウザで使う場合は、`registerZ3Solver({ z3JsUrl, z3WasmUrl })` または呼び出しごとの `{ z3JsUrl, z3WasmUrl }` で `z3-built.{js,wasm}` の URL を指定してください：
 
 ```typescript
+import { Model } from "@ohtaman/washi";
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
 import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // オプションの Z3 プラグイン
@@ -115,6 +116,7 @@ registerZ3Solver({
 });
 
 // 方法 B: solve / check 呼び出しごとに指定
+const m = new Model();
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
 // Z3 の場合: await m.check({ solver: "z3", z3JsUrl: "...", z3WasmUrl: "..." });
 ```

@@ -103,12 +103,12 @@ export async function solve(input: P059Input): Promise<P059Output> {
   for (let d = 0; d < D; d++) {
     const vd = [d, ...customers];
     for (const j of customers) {
-      if (Math.round(x[d].get(`${d}_${j}`)!.value!) === 1) {
+      if (x[d].get(`${d}_${j}`)!.value! === 1) {
         const route = [d, j];
         let cur = j;
         while (cur !== d) {
           const nxt = vd.find(
-            (k) => k !== cur && Math.round(x[d].get(`${cur}_${k}`)!.value!) === 1
+            (k) => k !== cur && x[d].get(`${cur}_${k}`)!.value! === 1
           )!;
           route.push(nxt);
           cur = nxt;

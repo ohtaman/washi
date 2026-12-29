@@ -84,12 +84,12 @@ export async function solve(input: P078Input): Promise<P078Output> {
   );
   await m.solve();
 
-  // Extract assigned (room, slot) per course, rounding binary values for tolerance safety
+  // Extract assigned (room, slot) per course
   const rooms = new Array<number>(C);
   const slots = new Array<number>(C);
   for (let c = 0; c < C; c++) {
     for (let r = 0; r < R; r++) {
-      const t = x[c][r].findIndex((v) => Math.round(v.value!) === 1);
+      const t = x[c][r].findIndex((v) => v.value! === 1);
       if (t !== -1) {
         rooms[c] = r;
         slots[c] = t;

@@ -3350,7 +3350,7 @@ export async function solveNurseScheduleWithWashi(
   let status: string;
   try {
     status = await model.solve({
-      timeLimit: options?.timeLimit ?? 4.0,
+      timeLimit: options?.timeLimit ?? 10.0,
       relativeGap: useRefSchedule ? 0.0005 : 0.01,
       signal: options?.signal,
       ...(options?.useWorker !== undefined ? { useWorker: options.useWorker } : {}),

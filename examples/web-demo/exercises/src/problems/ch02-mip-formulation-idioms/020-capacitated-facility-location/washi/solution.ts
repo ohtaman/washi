@@ -39,10 +39,8 @@ export async function solve(input: P020Input): Promise<P020Output> {
     minimize(expr`dot(${input.fixedCosts}, ${open}) + dot(${input.unitCosts}, ${shipments})`)
   );
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    open: open.map((v) => Math.round(v.value!) || 0),
+    open: open.map((v) => v.value!),
     shipments: shipments.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,
   };

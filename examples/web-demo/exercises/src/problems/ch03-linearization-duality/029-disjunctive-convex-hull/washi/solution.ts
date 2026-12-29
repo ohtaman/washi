@@ -51,9 +51,9 @@ export async function solve(input: P029Input): Promise<P029Output> {
   m.objective(minimize(totalCostExpr));
   await m.solve();
 
-  // Round y before comparing to 1 to guard against floating-point tolerances; sum x[i][k] to recover unit i's output.
+  // Extract active mode index per unit and sum x[i][k] to recover unit i's output.
   return {
-    modes: y.map((row) => row.findIndex((v) => Math.round(v.value!) === 1)),
+    modes: y.map((row) => row.findIndex((v) => v.value! === 1)),
     outputs: x.map((row) => row.reduce((acc, v) => acc + v.value!, 0)),
     totalCost: m.objectiveValue!,
   };

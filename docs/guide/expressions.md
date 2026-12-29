@@ -62,8 +62,9 @@ Use `sum()` to sum 1D or 2D `Array`, `Iterable`, or `Record` containers directly
 Summing quadratic (`QuadExpr`) terms is supported inside `` expr`sum(...)` ``, whereas standalone `sum()` accepts linear terms only:
 
 ```typescript
-import { expr, sum } from "@ohtaman/washi";
+import { Model, expr, sum } from "@ohtaman/washi";
 
+const m = new Model();
 const items = ["A", "B", "C"] as const;
 const weights = { A: 10, B: 20, C: 30 };
 const x = m.binary(items);
@@ -105,8 +106,9 @@ Mismatched array lengths, missing keys, or invalid leaves throw an error identif
 ### 1D Vector Dot Product
 
 ```typescript
-import { expr, dot } from "@ohtaman/washi";
+import { Model, expr, dot } from "@ohtaman/washi";
 
+const m = new Model();
 const profits = { desk: 30, chair: 50 };
 const vars = m.integer(["desk", "chair"] as const);
 

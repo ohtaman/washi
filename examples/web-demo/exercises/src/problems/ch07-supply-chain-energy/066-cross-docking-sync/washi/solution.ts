@@ -140,9 +140,8 @@ export async function solve(input: P066Input): Promise<P066Output> {
   await m.solve();
 
   return {
-    // Round binary door indicators to avoid solver tolerance drift when finding assigned door index
-    inDoor: x.map((row) => row.findIndex((v) => Math.round(v.value!) === 1)),
-    outDoor: y.map((row) => row.findIndex((v) => Math.round(v.value!) === 1)),
+    inDoor: x.map((row) => row.findIndex((v) => v.value! === 1)),
+    outDoor: y.map((row) => row.findIndex((v) => v.value! === 1)),
     flows: f.map((rowI) => rowI.map((rowJ) => rowJ.map((v) => v.value!))),
     departures: dep.map((v) => v.value!),
     totalCost: m.objectiveValue!,

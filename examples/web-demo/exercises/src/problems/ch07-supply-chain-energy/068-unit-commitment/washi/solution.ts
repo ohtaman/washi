@@ -91,8 +91,7 @@ export async function solve(input: P068Input): Promise<P068Output> {
   await m.solve();
 
   return {
-    // Round binary commitment flags to strip solver tolerance noise
-    commitment: u.map((row) => row.map((val) => Math.round(val.value!) || 0)),
+    commitment: u.map((row) => row.map((val) => val.value!)),
     generation: p.map((row) => row.map((val) => val.value!)),
     totalCost: m.objectiveValue!,
   };

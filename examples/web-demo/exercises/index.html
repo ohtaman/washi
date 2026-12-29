@@ -32,7 +32,27 @@
     <script src="/coi-serviceworker.js"></script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <main>
+        <h1>Optimization N — Interactive Exercises</h1>
+        <p>
+          Interactive mathematical optimization exercises covering Linear Programming (LP),
+          Mixed-Integer Programming (MIP), Convex Quadratic Programming (Convex QP),
+          Constraint Programming (CP), and Satisfiability Modulo Theories (SMT).
+        </p>
+        <p>
+          Each exercise runs directly in your browser using WaSHI (TypeScript WebAssembly with
+          HiGHS, Pumpkin, and Z3) and PuLP (Python with HiGHS via Pyodide), with automated
+          test-case judging and worked editorials.
+        </p>
+        <nav aria-label="Documentation links">
+          <ul>
+            <li><a href="/">WaSHI Documentation Home</a></li>
+            <li><a href="/getting-started/">Getting Started with WaSHI</a></li>
+          </ul>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

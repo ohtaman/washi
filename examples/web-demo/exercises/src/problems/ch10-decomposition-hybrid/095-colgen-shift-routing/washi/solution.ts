@@ -74,8 +74,8 @@ export async function solve(input: P095Input): Promise<P095Output> {
       if (reducedCost >= -1e-5) return null;
 
       genCounter++;
-      // Round binary pattern from pricing subproblem
-      const pat = a.map((v) => Math.round(v.value ?? 0) || 0);
+      // Extract pattern from pricing subproblem
+      const pat = a.map((v) => v.value ?? 0);
       const cost =
         input.baseCost + pat.reduce((acc, v, d) => acc + v * input.shiftCosts[d], 0);
       const coeffs: Record<string, number> = {};
@@ -98,14 +98,14 @@ export async function solve(input: P095Input): Promise<P095Output> {
   const counts: number[] = [];
 
   for (const { variable, pattern } of initCols) {
-    const cnt = Math.round(result.values[variable.name] ?? 0) || 0;
+    const cnt = result.values[variable.name] ?? 0;
     if (cnt > 0) {
       selectedColumns.push(pattern);
       counts.push(cnt);
     }
   }
   for (const { variable, proposal } of result.generatedColumns) {
-    const cnt = Math.round(result.values[variable.name] ?? 0) || 0;
+    const cnt = result.values[variable.name] ?? 0;
     if (cnt > 0 && proposal.meta) {
       selectedColumns.push(proposal.meta);
       counts.push(cnt);
@@ -115,6 +115,6 @@ export async function solve(input: P095Input): Promise<P095Output> {
   return {
     selectedColumns,
     counts,
-    totalCost: Math.round(result.objectiveValue ?? 0) || 0,
+    totalCost: result.objectiveValue ?? 0,
   };
 }

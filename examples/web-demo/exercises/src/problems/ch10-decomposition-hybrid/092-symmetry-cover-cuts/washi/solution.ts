@@ -117,12 +117,12 @@ export async function solve(input: P092Input): Promise<P092Output> {
   await m.solve();
 
   const assignments = assign.map((row) =>
-    row.findIndex((v) => Math.round(v.value!) === 1)
+    row.findIndex((v) => v.value! === 1)
   );
 
   return {
     assignments,
-    binsUsed: Math.round(m.objectiveValue!) || 0,
+    binsUsed: m.objectiveValue!,
     lpBound,
   };
 }

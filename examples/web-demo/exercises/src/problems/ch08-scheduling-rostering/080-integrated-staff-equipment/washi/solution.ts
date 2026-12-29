@@ -82,12 +82,12 @@ export async function solve(input: P080Input): Promise<P080Output> {
   );
   await m.solve();
 
-  // Extract assigned (staff, slot) per job, rounding binary flags for tolerance safety
+  // Extract assigned (staff, slot) per job
   const assignedStaff = new Array<number>(J);
   const assignedSlot = new Array<number>(J);
   for (let j = 0; j < J; j++) {
     for (let i = 0; i < N; i++) {
-      const t = x[j][i].findIndex((v) => Math.round(v.value!) === 1);
+      const t = x[j][i].findIndex((v) => v.value! === 1);
       if (t !== -1) {
         assignedStaff[j] = i;
         assignedSlot[j] = t;

@@ -47,11 +47,11 @@ export async function solve(input: P093Input): Promise<P093Output> {
     iterations++;
     await m.solve();
 
-    // Reconstruct active edges using Math.round to handle solver tolerance
+    // Reconstruct active edges from the solved binary indicators
     const adj: number[][] = Array.from({ length: n }, () => []);
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        if (Math.round(edges.get(edgeKey(i, j))!.value ?? 0) === 1) {
+        if ((edges.get(edgeKey(i, j))!.value ?? 0) === 1) {
           adj[i].push(j);
           adj[j].push(i);
         }

@@ -38,10 +38,8 @@ export async function solve(input: P011Input): Promise<P011Output> {
   // Objective: maximize total margin across all products.
   m.objective(maximize(expr`dot(${input.margins}, ${quantities})`));
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    active: active.map((v) => Math.round(v.value!) || 0),
+    active: active.map((v) => v.value!),
     quantities: quantities.map((v) => v.value!),
     totalMargin: m.objectiveValue!,
   };

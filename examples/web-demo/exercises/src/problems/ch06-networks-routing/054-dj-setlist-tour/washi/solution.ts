@@ -53,7 +53,7 @@ export async function solve(input: P054Input): Promise<P054Output> {
   const setlist = [0];
   let cur = 0;
   for (let step = 1; step < n; step++) {
-    const nxt = x[cur].findIndex((v) => v !== null && Math.round(v.value!) === 1);
+    const nxt = x[cur].findIndex((v) => v !== null && v.value! === 1);
     setlist.push(nxt);
     cur = nxt;
   }

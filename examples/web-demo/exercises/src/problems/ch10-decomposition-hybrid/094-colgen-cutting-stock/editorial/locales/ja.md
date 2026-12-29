@@ -49,7 +49,7 @@ const result = await solveColumnGeneration<number[]>({
     await sub.solve();
     const rc = 1 - (sub.objectiveValue ?? 0);
     if (rc >= -1e-5) return null;
-    const pat = a.map((v) => Math.round(v.value ?? 0));
+    const pat = a.map((v) => v.value ?? 0);
     const coefficients = Object.fromEntries(
       pat.flatMap((c, i) => (c > 0 ? [[`demand_${i}`, c]] : []))
     );

@@ -102,6 +102,7 @@ await m.solve({ useWorker: true });
 如果浏览器端从自定义路径托管 `.wasm` 文件，可在全局或每次调用时覆写 URL。对于 HiGHS，`setHighsWasmUrl()`（位于 `@ohtaman/washi/solvers/highs`）与 `{ wasmUrl }` 仅在浏览器中生效（Node.js 下会被忽略）；Pumpkin（`@ohtaman/washi/solvers/pumpkin` 的 `setPumpkinWasmUrl()`）在 Node.js 中还支持 `file://` URL。对于未随包捆绑的可选 **Z3**（`z3-solver`），在浏览器中请使用 `registerZ3Solver({ z3JsUrl, z3WasmUrl })` 或在每次调用中传入 `{ z3JsUrl, z3WasmUrl }`：
 
 ```typescript
+import { Model } from "@ohtaman/washi";
 import { setHighsWasmUrl } from "@ohtaman/washi/solvers/highs";
 import { setPumpkinWasmUrl } from "@ohtaman/washi/solvers/pumpkin";
 import { registerZ3Solver } from "@ohtaman/washi/solvers/z3"; // 可选 Z3 插件
@@ -115,6 +116,7 @@ registerZ3Solver({
 });
 
 // 方式 B：在每次调用 solve / check 时单独配置
+const m = new Model();
 await m.solve({ wasmUrl: "/assets/wasm/highs.wasm" });
 // Z3：await m.check({ solver: "z3", z3JsUrl: "...", z3WasmUrl: "..." });
 ```
