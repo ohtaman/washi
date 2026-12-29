@@ -29,13 +29,13 @@
 
 > [!IMPORTANT]
 > **前置条件与说明**：
-> - **初始 RMP 必须可行且有界**：初始列（或带大惩罚系数的人工松弛列）必须使首次 LP 松弛可行且有界，才能存在有限最优解与有效对偶值。
+> - **自动 Phase-I 启动**：当初始 RMP 为空或不可行时，`solveColumnGeneration()` 会自动注入带惩罚项的临时人工松弛列（`autoPhaseI: true`，可通过 `artificialPenalty` 调整），在可行后自动清理；若终止时人工变量仍为正则如实返回 `"Infeasible"`。传入 `autoPhaseI: false` 可在初始 RMP 不可行时立即停止。
 > - **需要支持 LP 对偶的求解器**：仅支持 HiGHS 或 GLPK，不支持 Pumpkin 或 Z3。
 > - **Price-and-Branch 启发式**：`finalizeAsMIP: true` 仅对根节点 LP 生成的列池求解一次 MIP，实用且高效，但并非精确 Branch-and-Price。
 
 ### 示例：使用子问题 `Model` 编写 `pricing`
 
-在下面的切割下料问题中，RMP 以三个单规格初始方案起步，定价子问题则通过背包模型寻找更优的切割方案。
+在下面的切割下料问题中，RMP 以三个单规格初始方案起步（得益于自动 Phase-I，也可以不提供任何初始列直接启动），定价子问题则通过背包模型寻找更优的切割方案。
 由于 `solveColumnGeneration()` 会自动校验检验数，`pricing` 只需直接返回子问题求得的最佳方案即可：
 
 ```typescript
@@ -135,7 +135,7 @@ const customResult = await master.solveColumnGeneration({
 ### 自动生成割平面 (`sub.link()`)
 
 只需从 `subproblem` 返回连续 LP `Model`，并用 `sub.link(...)` 关联主问题变量。
-WaSHI 会自动管理成本估算变量 `theta`、代入当前主问题取值、从 LP 子问题提取对偶并追加最优性割，直到上下界间隙降至 `gapTolerance` 以内：
+WaSHI 会自动管理成本估算变量 `theta`、代入当前主问题取值、从 LP 子问题提取对偶并追加**最优性割**以及（在子问题不可行时的）**自动 Phase-I 可行性割**，直到上下界间隙降至 `gapTolerance` 以内：
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -145,9 +145,8 @@ const master = new Model("FacilityMaster");
 const y1 = master.binary("open_F1");
 const y2 = master.binary("open_F2");
 
-// 固定开设成本（运营成本估算变量 theta 会自动添加）
+// 固定开设成本（运营成本估算变量 theta 与可行性割会自动添加）
 master.objective(minimize(expr`100 * ${y1} + 120 * ${y2}`));
-master.constraint(expr`50 * ${y1} + 60 * ${y2} >= 75`, "total_capacity_floor");
 
 // 2. 使用自动 Benders 割平面求解
 const result = await master.solveBenders({
@@ -186,14 +185,16 @@ console.log("主问题解:", result.values);
 
 > [!IMPORTANT]
 > **自动 `sub.link()` 模式的前置条件**：
-> - **仅支持最优性割**：若连续 LP 子问题不可行会直接报错。请像 `total_capacity_floor` 那样在主问题保证可行性，或改用手动 `kind: "feasibility"` 割。
-> - **`Maximize` 或负子问题目标须显式提供 `theta`**：自动 `theta` 仅适用于 `Minimize` 且 `lb: 0`。其他情形请在 `master` 上以合适上下界声明 `theta`、加入 `master.objective()`，并传入 `{ theta }`。
+> - **自动支持最优性割与 Phase-I 可行性割**：当主问题候选解导致连续 LP 子问题不可行时，WaSHI 会求解辅助 Phase-I 弹性 LP（$\min \sum s_i$）并自动生成有效的 Benders 可行性割（无需手动添加容量保底约束；若所有主问题解均导致不可行，则如实返回 `"Infeasible"`）。
+> - **`Maximize` 或负子问题目标须显式提供 `theta`**：自动 `theta` 仅适用于 `Minimize` 且 `lb: 0`。其他情形请在 `master` 上以合适上下界声明 `theta`、加入 `master.objective()`，并传入 `{ theta }`。主问题与子问题必须使用相同的优化方向（`Minimize` / `Maximize`）。
 > - **需要支持 LP 对偶的求解器**：求解连续子问题对偶需要 HiGHS 或 GLPK。
 
 ### 手动生成割平面 (`BendersCut` / 懒约束)
 
 若需自定义割平面、可行性割或懒约束（如 TSP 子环消除），请返回 `BendersCut` 对象或数组；收敛时返回 `null`。
-返回最优性割时，`subproblemObjective` 应填入**不含 `theta` 的第一阶段目标值与子问题实际目标值之和**（而不是子问题单项目标值，也不要重复计入 `theta`），以便 WaSHI 将其与主问题界限比较来计算收敛间隙：
+返回最优性割时，可以选用以下任一字段：
+- `stage2Objective`：**仅第二阶段（子问题）目标值** — `solveBenders()` 会自动加上 `context.masterDirectObjective`（不含 `theta` 的第一阶段目标值）来更新界限；或
+- `totalObjective`：**不含 `theta` 的第一阶段目标值与子问题实际目标值之和**。（为保持向后兼容，旧字段 `subproblemObjective` 仍作为 `totalObjective` 的别名受支持。）
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -216,7 +217,7 @@ const result = await master.solveBenders({
       return {
         kind: "optimality", // 可行性割请设为 "feasibility"
         constraint: expr`${theta} >= 100 - 70 * ${y}`,
-        subproblemObjective: 40 * yVal + actualSubCost,
+        stage2Objective: actualSubCost,
       };
     }
     return null; // 已收敛

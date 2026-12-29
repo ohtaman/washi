@@ -924,6 +924,66 @@ export class Model {
   }
 
   /**
+   * Remove temporary variables (such as Column Generation Phase-I artificial slacks)
+   * from the model, its objective expression, and all linear constraints.
+   * @internal
+   */
+  removeVariables(vars: ReadonlyArray<Var>): void {
+    if (vars.length === 0) return;
+    const toRemove = new Set(vars);
+    let mutated = false;
+
+    const keptVars: Var[] = [];
+    for (const v of this._variables) {
+      if (toRemove.has(v)) {
+        this.varMapByName.delete(v.name);
+        this.allVarsMap.delete(v.name);
+        if (v.ownerModel === this) {
+          v.ownerModel = null;
+        }
+        releaseVarOwnership(v, this);
+        mutated = true;
+      } else {
+        keptVars.push(v);
+      }
+    }
+    this._variables = keptVars;
+
+    if ("terms" in this._objectiveExpr) {
+      for (const v of toRemove) {
+        if (this._objectiveExpr.terms.delete(v)) {
+          mutated = true;
+        }
+      }
+    } else if ("linearTerms" in this._objectiveExpr) {
+      for (const v of toRemove) {
+        if (this._objectiveExpr.linearTerms.delete(v)) {
+          mutated = true;
+        }
+      }
+      for (const [key, entry] of [...this._objectiveExpr.quadTerms.entries()]) {
+        if (toRemove.has(entry.var1) || toRemove.has(entry.var2)) {
+          this._objectiveExpr.quadTerms.delete(key);
+          mutated = true;
+        }
+      }
+    }
+
+    for (const c of this._constraints) {
+      for (const v of toRemove) {
+        if (c.lhs.terms.has(v)) {
+          c.setTerm(v, 0);
+          mutated = true;
+        }
+      }
+    }
+
+    if (mutated) {
+      this.recordModelMutation();
+    }
+  }
+
+  /**
    * Create propositional Boolean variable(s) (`BoolVar`: `true` / `false`) for SMT / SAT logical modeling.
    *
    * **Scalar & indexed container overloads**:

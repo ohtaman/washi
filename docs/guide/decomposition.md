@@ -29,13 +29,13 @@ Each call to `master.solveColumnGeneration()` runs this loop:
 
 > [!IMPORTANT]
 > **Preconditions & Guarantees**:
-> - **Feasible & bounded initial RMP**: Starting columns (or penalized artificial slacks) must make the initial LP relaxation feasible and bounded so a finite optimum and valid duals exist.
+> - **Automatic Phase-I bootstrap**: When the initial RMP is empty or infeasible, `solveColumnGeneration()` automatically injects temporary penalized artificial slack columns (`autoPhaseI: true`, configurable via `artificialPenalty`) and removes them once feasibility is reached (or reports `"Infeasible"` honestly if any artificial remains positive). Pass `autoPhaseI: false` to stop immediately on an infeasible initial RMP.
 > - **LP-dual solver required**: Requires HiGHS or GLPK; Pumpkin and Z3 do not produce LP duals.
 > - **Price-and-Branch heuristic**: `finalizeAsMIP: true` solves one MIP over root-LP columns only—fast and practical, but not exact Branch-and-Price.
 
 ### Example: Pricing with a Subproblem `Model`
 
-In the Cutting Stock problem below, the RMP starts with three single-item patterns and the pricing subproblem solves a knapsack model to find better roll patterns.
+In the Cutting Stock problem below, the RMP starts with three single-item patterns (or can start with no initial patterns at all thanks to automatic Phase-I), and the pricing subproblem solves a knapsack model to find better roll patterns.
 Because `solveColumnGeneration()` checks reduced cost automatically, `pricing` can simply return the best pattern found by the subproblem:
 
 ```typescript
@@ -135,7 +135,7 @@ On each iteration, the subproblem evaluates the master's candidate solution and 
 ### Automatic Cut Generation (`sub.link()`)
 
 Return a continuous LP subproblem `Model` from `subproblem` and connect it to master variables using `sub.link(...)`.
-WaSHI manages the cost estimator `theta`, substitutes current master values, extracts duals from the LP subproblem, and adds optimality cuts until the bound gap falls within `gapTolerance`:
+WaSHI manages the cost estimator `theta`, substitutes current master values, extracts duals from the LP subproblem, and adds both **optimality cuts** and automatic **Phase-I feasibility cuts** (when a master candidate makes the LP subproblem infeasible) until the bound gap falls within `gapTolerance`:
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -145,9 +145,8 @@ const master = new Model("FacilityMaster");
 const y1 = master.binary("open_F1");
 const y2 = master.binary("open_F2");
 
-// Fixed opening costs (operational cost estimator theta is added automatically)
+// Fixed opening costs (operational cost estimator theta and feasibility cuts are added automatically)
 master.objective(minimize(expr`100 * ${y1} + 120 * ${y2}`));
-master.constraint(expr`50 * ${y1} + 60 * ${y2} >= 75`, "total_capacity_floor");
 
 // 2. Solve with automatic Benders cuts
 const result = await master.solveBenders({
@@ -186,14 +185,16 @@ console.log("Master values:", result.values);
 
 > [!IMPORTANT]
 > **Preconditions for Automatic `sub.link()` Mode**:
-> - **Optimality cuts only**: Throws if any master candidate makes the LP subproblem infeasible. Add master feasibility guards (like `total_capacity_floor`) or use manual `kind: "feasibility"` cuts.
-> - **Explicit `theta` for `Maximize` or negative costs**: Auto-`theta` assumes a `Minimize` master with `lb: 0`. For `Maximize` or negative subproblem objectives, declare `theta` on `master` with appropriate bounds, include it in `master.objective()`, and pass `{ theta }`.
+> - **Automatic optimality & Phase-I feasibility cuts**: When a master candidate makes the continuous LP subproblem infeasible, WaSHI solves an auxiliary Phase-I elastic LP ($\min \sum s_i$) and derives a valid Benders feasibility cut automatically (no manual capacity floor required; if the subproblem is infeasible for all master decisions, `result.status` converges honestly to `"Infeasible"`).
+> - **Explicit `theta` for `Maximize` or negative costs**: Auto-`theta` assumes a `Minimize` master with `lb: 0`. For `Maximize` or negative subproblem objectives, declare `theta` on `master` with appropriate bounds, include it in `master.objective()`, and pass `{ theta }`. Master and subproblem must share the same objective sense.
 > - **LP-dual solver required**: Requires HiGHS or GLPK to solve the continuous LP subproblem.
 
 ### Manual Cut Generation (`BendersCut` / Lazy Constraints)
 
 For custom cuts, feasibility cuts, or lazy constraints (such as TSP subtour elimination), return a `BendersCut`, a `BendersCut[]`, or `null` when converged.
-When returning an optimality cut, pass the **total evaluated objective** (first-stage objective *excluding* `theta`, plus the actual subproblem objective) in `subproblemObjective` so WaSHI can compare it against the master's bound to compute the optimality gap:
+When returning an optimality cut, pass either:
+- `stage2Objective`: the **Stage-2 subproblem objective alone** — `solveBenders()` automatically adds `context.masterDirectObjective` (first-stage objective excluding `theta`) to update the incumbent bound, or
+- `totalObjective`: the **combined evaluated objective** (first-stage objective excluding `theta`, plus Stage-2 subproblem objective). *(Legacy `subproblemObjective` remains supported as an alias for `totalObjective`.)*
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -216,7 +217,7 @@ const result = await master.solveBenders({
       return {
         kind: "optimality", // or "feasibility" for lazy combinatorial cuts
         constraint: expr`${theta} >= 100 - 70 * ${y}`,
-        subproblemObjective: 40 * yVal + actualSubCost,
+        stage2Objective: actualSubCost,
       };
     }
     return null; // Converged

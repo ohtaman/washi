@@ -29,13 +29,13 @@
 
 > [!IMPORTANT]
 > **前提条件と性質**:
-> - **初期 RMP の実行可能性・有界性**: 最初の LP 緩和で有限の最適解と双対値が得られるよう、実行可能かつ有界な初期列（または大きなペナルティ付き人工変数）を用意してください。
+> - **自動 Phase-I 起動**: 初期 RMP が空または実行不能であっても、`solveColumnGeneration()` は一時的なペナルティ付き人工スラック列を自動注入して開始します（`autoPhaseI: true`、`artificialPenalty` で調整可能）。実行可能解へ収束後に人工変数は自動削除され、終了時に人工変数が正のまま残る場合は `"Infeasible"` を返します。初期実行不能で即停止したい場合は `autoPhaseI: false` を指定します。
 > - **LP の双対値を返せるソルバーが必須**: HiGHS または GLPK が必要です（Pumpkin・Z3 は非対応）。
 > - **Price-and-Branch ヒューリスティック**: `finalizeAsMIP: true` はルートノードの LP 緩和で生成した列プールだけで MIP を解きます。高速で実用的ですが、厳密な Branch-and-Price ではありません。
 
 ### 例: 子問題 `Model` で `pricing` を書く
 
-以下のカッティングストック問題では、RMP を 3 つの単純パターンで初期化し、価格付け子問題でナップサック問題を解いて有利な切り出しパターンを探します。
+以下のカッティングストック問題では、RMP を 3 つの単純パターンで初期化しています（自動 Phase-I により初期パターン無しで開始することもできます）。価格付け子問題でナップサック問題を解いて有利な切り出しパターンを探します。
 被約費用の判定は `solveColumnGeneration()` が自動で行うため、`pricing` 側は子問題の最適パターンをそのまま返すだけで構いません。
 
 ```typescript
@@ -135,7 +135,7 @@ const customResult = await master.solveColumnGeneration({
 ### 自動カット生成 (`sub.link()`)
 
 `subproblem` から連続 LP の `Model` を返し、子問題の制約を `sub.link(...)` で主問題の変数と結び付けます。
-WaSHI が見積もり変数 `theta` の管理・主問題変数の代入・双対値からの最適性カット生成を自動で行い、上下界のギャップが `gapTolerance` 以下になるまで繰り返します。
+WaSHI が見積もり変数 `theta` の管理・主問題変数の代入・双対値からの**最適性カット**および（子問題が実行不能時の）**自動 Phase-I 実行可能性カット**生成を行い、上下界のギャップが `gapTolerance` 以下になるまで繰り返します。
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -145,9 +145,8 @@ const master = new Model("FacilityMaster");
 const y1 = master.binary("open_F1");
 const y2 = master.binary("open_F2");
 
-// 固定開設コスト（子問題の運用コストを見積もる補助変数 theta は自動で追加される）
+// 固定開設コスト（運用コスト見積もり変数 theta と実行可能性カットは自動で追加される）
 master.objective(minimize(expr`100 * ${y1} + 120 * ${y2}`));
-master.constraint(expr`50 * ${y1} + 60 * ${y2} >= 75`, "total_capacity_floor");
 
 // 2. 自動 Benders カットで求解
 const result = await master.solveBenders({
@@ -186,14 +185,16 @@ console.log("主問題の解:", result.values);
 
 > [!IMPORTANT]
 > **自動 `sub.link()` モードの前提条件**:
-> - **最適性カットのみ対応**: 連続 LP 子問題が実行不能になるとエラーになります。`total_capacity_floor` のような主問題制約で実行可能性を保つか、手動カット生成で `kind: "feasibility"` の実行可能性カットを返してください。
-> - **`Maximize` や負の子問題コストでは `theta` を明示**: 自動 `theta` は `Minimize`・`lb: 0` 専用です。該当する場合は `master` に適切な上下界の `theta` を追加して目的関数に含め、`{ theta }` を渡してください。
+> - **最適性カット・Phase-I 実行可能性カットに自動対応**: 主問題の候補解で連続 LP 子問題が実行不能になると、WaSHI は補助 Phase-I 弾性 LP（$\min \sum s_i$）を解いて有効な Benders 実行可能性カットを自動生成します（手動の容量下限ガードは不要です。どの主問題解でも実行不能な場合は正直に `"Infeasible"` を返します）。
+> - **`Maximize` や負の子問題コストでは `theta` を明示**: 自動 `theta` は `Minimize`・`lb: 0` 専用です。該当する場合は `master` に適切な上下界の `theta` を追加して目的関数に含め、`{ theta }` を渡してください。主問題と子問題の目的方向（`Minimize` / `Maximize`）は一致させる必要があります。
 > - **LP の双対値を返せるソルバーが必須**: 連続 LP 子問題の双対値取得には HiGHS または GLPK が必要です。
 
 ### 手動カット生成 (`BendersCut` / 遅延制約)
 
 独自のカット、実行可能性カット、または遅延制約（TSP の部分巡回路除去など）を扱う場合は、`subproblem` コールバックから `BendersCut` オブジェクトまたはその配列を返し、カットが不要（収束）になったら `null` を返します。
-最適性カットの `subproblemObjective` には子問題単体ではなく、**`theta` を除いた第 1 段階の目的値と子問題の実際の目的値の合計**を渡してください。WaSHI はその値を主問題の境界と比較してギャップを計算し、収束を判定します。
+最適性カットでは次のいずれかを指定できます：
+- `stage2Objective`: **第 2 段階（子問題単体）の目的値** — `solveBenders()` が `context.masterDirectObjective`（`theta` を除いた第 1 段階の目的値）を自動加算して暫定上界／下界を更新します。
+- `totalObjective`: **`theta` を除いた第 1 段階の目的値と子問題の実際の目的値の合計**。（後方互換のため従来の `subproblemObjective` も `totalObjective` のエイリアスとして引き続き利用できます。）
 
 ```typescript
 import { Model, expr, minimize } from "@ohtaman/washi";
@@ -216,7 +217,7 @@ const result = await master.solveBenders({
       return {
         kind: "optimality", // 実行可能性カットなら "feasibility"
         constraint: expr`${theta} >= 100 - 70 * ${y}`,
-        subproblemObjective: 40 * yVal + actualSubCost,
+        stage2Objective: actualSubCost,
       };
     }
     return null; // 収束
