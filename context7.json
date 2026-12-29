@@ -1,0 +1,39 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "WaSHI (@ohtaman/washi)",
+  "description": "TypeScript & JavaScript algebraic modeler for Mathematical Optimization and Constraint Programming (LP, MILP, QP, CP, SMT) powered by WebAssembly (HiGHS, Pumpkin, Z3, GLPK).",
+  "folders": [
+    "docs",
+    "skills"
+  ],
+  "excludeFolders": [
+    "docs/ja",
+    "docs/zh",
+    "docs/.vitepress",
+    "docs/public",
+    "examples/web-demo",
+    "test",
+    "dist",
+    "node_modules",
+    "build",
+    "public",
+    "wasm",
+    "assets"
+  ],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "RUBRIC.md",
+    "README-ja.md",
+    "README-zh-CN.md"
+  ],
+  "rules": [
+    "HiGHS and Pumpkin run on the calling thread by default (useWorker: false) in both Node.js and browsers; pass { useWorker: true } in browsers to offload solves to a Web Worker.",
+    "Import the main package from '@ohtaman/washi' and solver subpaths from '@ohtaman/washi/solvers/highs', '/pumpkin', '/z3', or '/glpk'; do not use retired 'dist/browser/' paths.",
+    "In CSP-restricted single-file sandboxes where fetch() is blocked (connect-src 'none'), load '@ohtaman/washi/solvers/highs-inline' or '@ohtaman/washi/solvers/pumpkin-inline' before solving.",
+    "Z3 and GLPK are optional peer dependencies (z3-solver and glpk.js) and are not bundled; in browsers, configure Z3 via registerZ3Solver({ z3JsUrl, z3WasmUrl }) (not retired setZ3Assets) with COOP/COEP headers."
+  ]
+}
