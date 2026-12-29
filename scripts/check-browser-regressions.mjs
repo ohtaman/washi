@@ -249,13 +249,36 @@ async function checkWorkerCancellation(page) {
         super(...args);
         this.solves = [];
         this.initialValuePayloads = [];
+        this.transferCounts = [];
         this.stopped = false;
         workers.push(this);
       }
       postMessage(message, ...args) {
+        const transferList = Array.isArray(args[0])
+          ? args[0]
+          : Array.isArray(args[0]?.transfer)
+            ? args[0].transfer
+            : [];
         if (message.type === "SOLVE") {
-          this.solves.push(message.lpString);
+          this.solves.push({ type: "SOLVE", lpString: message.lpString });
           this.initialValuePayloads.push(message.options?.initialValues);
+          this.transferCounts.push(transferList.length);
+        } else if (message.type === "SOLVE_BINARY") {
+          // Snapshot typed arrays before super.postMessage detaches transferred buffers.
+          this.solves.push({
+            type: "SOLVE_BINARY",
+            numCol: message.payload.numCol,
+            colUpper: Array.from(message.payload.colUpper),
+          });
+          this.initialValuePayloads.push(
+            message.initialSolution
+              ? {
+                  indices: Array.from(message.initialSolution.indices),
+                  values: Array.from(message.initialSolution.values),
+                }
+              : null
+          );
+          this.transferCounts.push(transferList.length);
         }
         return super.postMessage(message, ...args);
       }
@@ -292,15 +315,33 @@ async function checkWorkerCancellation(page) {
       require(active.terminationStatus === "Interrupted", "Active solve was not interrupted");
       require(queued.terminationStatus === "Interrupted" && !queued.hasPrimalSolution && q.value === null,
         "Queued cancellation returned stale values");
-      require(workers.length === 2 && workers[0].stopped && workers[0].solves.length === 1,
-        "Active Worker was not replaced correctly");
-      require(workers[1].solves.length === 1 && workers[1].solves[0].includes("remaining_queue_marker"),
-        "Cancelled queued solve was dispatched or remaining solve was lost");
       require(
-        workers[1].initialValuePayloads[0]?.remaining_queue_marker === 4 &&
-          Object.hasOwn(workers[1].initialValuePayloads[0], "__proto__") &&
-          workers[1].initialValuePayloads[0]["__proto__"] === 1,
-        "Worker postMessage did not carry initialValues (including __proto__) across Worker replacement"
+        workers.length === 2 &&
+          workers[0].stopped &&
+          workers[0].solves.length === 1 &&
+          workers[0].solves[0].type === "SOLVE_BINARY" &&
+          workers[0].solves[0].numCol === 14 &&
+          workers[0].transferCounts[0] > 0,
+        "Active Worker was not replaced correctly"
+      );
+      require(
+        workers[1].solves.length === 1 &&
+          workers[1].solves[0].type === "SOLVE_BINARY" &&
+          workers[1].solves[0].numCol === 2 &&
+          workers[1].solves[0].colUpper[0] === 5 &&
+          workers[1].solves[0].colUpper[1] === 1 &&
+          workers[1].transferCounts[0] > 0,
+        "Cancelled queued solve was dispatched or remaining solve was lost"
+      );
+      const remInit = workers[1].initialValuePayloads[0];
+      require(
+        remInit &&
+          remInit.indices.length === 2 &&
+          remInit.indices[0] === 0 &&
+          remInit.indices[1] === 1 &&
+          remInit.values[0] === 4 &&
+          remInit.values[1] === 1,
+        "Worker postMessage did not carry initialSolution (including __proto__) across Worker replacement"
       );
       require(
         remaining.status === "Optimal" &&
