@@ -216,9 +216,15 @@ describe("Custom Solver Plugin Architecture & Typed Adapter Contract", () => {
     expect(z3Check.status).toBe("Sat");
     expect(lpSpy).not.toHaveBeenCalled();
 
-    // 4. HiGHS solve DOES call generateLpString on demand inside HighsSolver
+    // 4. HiGHS solve bypasses LP text generation via direct Highs_passModel (#515),
+    //    while Model.toLpString() still invokes generateLpString on demand.
     const highsStatus = await m.solve("highs");
     expect(highsStatus).toBe("Optimal");
+    expect(m.objectiveValue).toBe(17);
+    expect(lpSpy).not.toHaveBeenCalled();
+
+    const lpStr = m.toLpString();
+    expect(lpStr).toContain("Maximize");
     expect(lpSpy).toHaveBeenCalledTimes(1);
   });
 

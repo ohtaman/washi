@@ -108,24 +108,24 @@ describe("Solution Metrics: Incumbent Availability, Objective Bound, and MIP Gap
     expect(mNoInc.solution?.hasPrimalSolution).toBe(false);
     expect(mNoInc.solution?.values).toEqual({});
 
-    // 2. TimeLimit WITH incumbent (simulated via HiGHS loader result)
-    vi.spyOn(highsLoader, "solveLpWithHighs").mockResolvedValueOnce({
+    // 2. TimeLimit WITH incumbent (simulated via HiGHS binary loader result)
+    vi.spyOn(highsLoader, "solveBinaryWithHighs").mockResolvedValueOnce({
       runTime: 0.05,
       result: {
         Status: "Time limit reached",
         StatusCode: 13,
         PrimalSolutionStatus: 2,
         HasPrimalSolution: true,
+        HasDualSolution: false,
         IsMip: true,
         ObjectiveValue: 7,
+        ObjectiveOffsetApplied: true,
         MipDualBound: 9,
         MipGap: 2 / 7,
-        Columns: {
-          x1: { Index: 0, Lower: 0, Upper: 1, Type: "Integer", Primal: 1, Name: "x1" },
-          x2: { Index: 1, Lower: 0, Upper: 1, Type: "Integer", Primal: 1, Name: "x2" },
-          x3: { Index: 2, Lower: 0, Upper: 1, Type: "Integer", Primal: 0, Name: "x3" },
-        },
-        Rows: [{ Index: 0, Lower: -Infinity, Upper: 5, Primal: 5, Name: "cap" }],
+        colValue: new Float64Array([1, 1, 0]),
+        colDual: new Float64Array(0),
+        rowValue: new Float64Array([5]),
+        rowDual: new Float64Array(0),
       },
     });
 
@@ -285,14 +285,16 @@ describe("Solution Metrics: Incumbent Availability, Objective Bound, and MIP Gap
     }
 
     // Legacy heuristic HasPrimalSolution fallback is removed: missing boolean HasPrimalSolution must not claim a primal solution
-    vi.spyOn(workerClient, "solveLp").mockResolvedValueOnce({
+    vi.spyOn(workerClient, "solveBinary").mockResolvedValueOnce({
       result: {
         Status: "Optimal",
         StatusCode: 7,
         ObjectiveValue: 5,
-        Columns: { x: { Index: 0, Primal: 5, Name: "x" } },
-        Rows: [],
-      } as highsLoader.RawHighsSolveResult,
+        colValue: new Float64Array([5]),
+        colDual: new Float64Array(0),
+        rowValue: new Float64Array(0),
+        rowDual: new Float64Array(0),
+      } as highsLoader.RawHighsBinaryResult,
       runTime: 0.01,
     });
     const mNoBool = new Model("NoHasPrimalBool");
@@ -334,21 +336,23 @@ describe("Solution Metrics: Incumbent Availability, Objective Bound, and MIP Gap
   });
 
   it("recomputes relative MIP gap using shifted objective and detects unbounded Z3 objectives", async () => {
-    vi.spyOn(highsLoader, "solveLpWithHighs").mockResolvedValueOnce({
+    vi.spyOn(highsLoader, "solveBinaryWithHighs").mockResolvedValueOnce({
       runTime: 0.01,
       result: {
         Status: "Time limit reached",
         StatusCode: 13,
         PrimalSolutionStatus: 2,
         HasPrimalSolution: true,
+        HasDualSolution: false,
         IsMip: true,
         ObjectiveValue: 10,
+        ObjectiveOffsetApplied: false,
         MipDualBound: 15,
         MipGap: 0.5,
-        Columns: {
-          x: { Index: 0, Type: "Integer", Primal: 10, Name: "x" },
-        },
-        Rows: [],
+        colValue: new Float64Array([10]),
+        colDual: new Float64Array(0),
+        rowValue: new Float64Array(0),
+        rowDual: new Float64Array(0),
       },
     });
 

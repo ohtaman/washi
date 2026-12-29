@@ -1,14 +1,14 @@
 import type { Solver, SolverOptions, SolverResult, SolveModelData } from "../types.js";
 import {
-  generateLpString,
   isLpExportResult,
   type LpModelData,
   type LpExportResult,
 } from "../../lp-writer.js";
 import type { SolverStatus, TerminationStatus } from "../../types.js";
 import { normalizeVarInitialValue, validateVarBounds } from "../../validation.js";
-import { validateHighsOptions } from "./loader.js";
-import { solveLp } from "./worker-client.js";
+import { validateHighsOptions, type HighsBinaryInitialSolution } from "./loader.js";
+import { buildHighsBinaryModel } from "./binary-model.js";
+import { solveBinary, solveLp } from "./worker-client.js";
 
 /**
  * Map a raw HiGHS model status string or status code to WaSHI's standardized TerminationStatus.
@@ -200,9 +200,248 @@ export class HighsSolver implements Solver {
       validateVarBounds(v);
     }
 
-    const lpResult: LpExportResult = hasExplicitLp
-      ? optionsOrLpResult
-      : generateLpString(modelData, { relax: mergedOptions.relax });
+    const setOwnProperty = (record: Record<string, number>, key: string, value: number) => {
+      Object.defineProperty(record, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    };
+
+    const finalizeMetricsAndResult = (
+      rawResult: {
+        Status?: string;
+        StatusCode?: number;
+        HasPrimalSolution?: boolean;
+        IsMip?: boolean;
+        ObjectiveValue?: number;
+        ObjectiveOffsetApplied?: boolean;
+        MipDualBound?: number;
+        MipGap?: number;
+      },
+      runTime: number,
+      populateRecords: (
+        valuesRecord: Record<string, number>,
+        reducedCostsRecord: Record<string, number>,
+        dualsRecord: Record<string, number>,
+        slacksRecord: Record<string, number>
+      ) => void
+    ): SolverResult => {
+      const remainingOffset = rawResult?.ObjectiveOffsetApplied ? 0 : offset;
+
+      const terminationStatus = mapHighsTerminationStatus(rawResult?.Status, rawResult?.StatusCode);
+      const isMip = mergedOptions.relax
+        ? false
+        : typeof rawResult?.IsMip === "boolean"
+          ? rawResult.IsMip
+          : modelData.variables.some((v) => v.type === "Integer" || v.type === "Binary");
+
+      const hasPrimalSolution = rawResult?.HasPrimalSolution === true;
+      const status = mapHighsStatus(rawResult?.Status, rawResult?.StatusCode, hasPrimalSolution);
+
+      let objectiveValue: number | null = null;
+      if (
+        hasPrimalSolution &&
+        typeof rawResult?.ObjectiveValue === "number" &&
+        Number.isFinite(rawResult.ObjectiveValue)
+      ) {
+        objectiveValue = rawResult.ObjectiveValue + remainingOffset;
+      }
+
+      let objectiveBound: number | undefined;
+      let relativeGap: number | undefined;
+      let absoluteGap: number | undefined;
+
+      if (typeof rawResult?.MipDualBound === "number" && Number.isFinite(rawResult.MipDualBound)) {
+        objectiveBound = rawResult.MipDualBound + remainingOffset;
+      } else if (!isMip && terminationStatus === "Optimal" && objectiveValue !== null) {
+        objectiveBound = objectiveValue;
+      }
+
+      if (objectiveValue !== null && objectiveBound !== undefined && Number.isFinite(objectiveBound)) {
+        absoluteGap = Math.abs(objectiveValue - objectiveBound);
+      }
+
+      if (
+        remainingOffset !== 0 &&
+        isMip &&
+        objectiveValue !== null &&
+        objectiveBound !== undefined &&
+        absoluteGap !== undefined
+      ) {
+        if (absoluteGap === 0) {
+          relativeGap = 0;
+        } else if (Math.abs(objectiveValue) > 0) {
+          const shiftedGap = absoluteGap / Math.abs(objectiveValue);
+          relativeGap = Number.isFinite(shiftedGap) ? shiftedGap : undefined;
+        } else {
+          relativeGap = undefined;
+        }
+      } else if (typeof rawResult?.MipGap === "number" && Number.isFinite(rawResult.MipGap)) {
+        relativeGap = rawResult.MipGap;
+      } else if (
+        isMip &&
+        terminationStatus === "Optimal" &&
+        hasPrimalSolution &&
+        (absoluteGap === undefined || absoluteGap === 0)
+      ) {
+        relativeGap = 0;
+      }
+
+      if (!hasPrimalSolution) {
+        return {
+          status,
+          terminationStatus,
+          hasPrimalSolution: false,
+          objectiveValue: null,
+          ...(objectiveBound !== undefined ? { objectiveBound } : {}),
+          ...(relativeGap !== undefined ? { relativeGap } : {}),
+          ...(absoluteGap !== undefined ? { absoluteGap } : {}),
+          values: {},
+          reducedCosts: {},
+          duals: {},
+          slacks: {},
+          runTime,
+          raw: rawResult,
+        };
+      }
+
+      const valuesRecord: Record<string, number> = {};
+      const dualsRecord: Record<string, number> = {};
+      const reducedCostsRecord: Record<string, number> = {};
+      const slacksRecord: Record<string, number> = {};
+
+      populateRecords(valuesRecord, reducedCostsRecord, dualsRecord, slacksRecord);
+
+      return {
+        status,
+        terminationStatus,
+        hasPrimalSolution: true,
+        objectiveValue,
+        ...(objectiveBound !== undefined ? { objectiveBound } : {}),
+        ...(relativeGap !== undefined ? { relativeGap } : {}),
+        ...(absoluteGap !== undefined ? { absoluteGap } : {}),
+        values: valuesRecord,
+        reducedCosts: reducedCostsRecord,
+        duals: dualsRecord,
+        slacks: slacksRecord,
+        runTime,
+        raw: rawResult,
+      };
+    };
+
+    if (!hasExplicitLp) {
+      // Direct binary path via Highs_passModel (no LP text serialization or name lookup)
+      const payload = buildHighsBinaryModel(modelData, { relax: mergedOptions.relax });
+      const variables = modelData.variables;
+      const constraints = modelData.constraints;
+
+      const initIdxList: number[] = [];
+      const initValList: number[] = [];
+      const optInit = (mergedOptions as SolverOptions & { initialValues?: Record<string, number> })
+        .initialValues;
+
+      if (optInit) {
+        const varIndexByName = new Map<string, number>();
+        for (let j = 0; j < variables.length; j++) {
+          varIndexByName.set(variables[j].name, j);
+        }
+        for (const [colName, val] of Object.entries(optInit)) {
+          if (val !== undefined && !varIndexByName.has(colName)) {
+            throw new Error(
+              `Unknown column "${colName}" in initialValues (column does not exist in the HiGHS model).`
+            );
+          }
+          if (val !== undefined && (typeof val !== "number" || !Number.isFinite(val))) {
+            throw new Error(
+              `Invalid initial value for column "${colName}": ${String(val)} (must be a finite number).`
+            );
+          }
+        }
+      }
+
+      for (let j = 0; j < variables.length; j++) {
+        const v = variables[j];
+        let initVal = normalizeVarInitialValue(v);
+        if (optInit && Object.prototype.hasOwnProperty.call(optInit, v.name)) {
+          const override = optInit[v.name];
+          if (override !== undefined) {
+            initVal = override;
+          }
+        }
+        if (initVal !== undefined) {
+          initIdxList.push(j);
+          initValList.push(initVal);
+        }
+      }
+
+      const initialSolution: HighsBinaryInitialSolution | null =
+        initIdxList.length > 0
+          ? {
+              indices: Int32Array.from(initIdxList),
+              values: Float64Array.from(initValList),
+            }
+          : null;
+
+      // Strip name-based initialValues from options passed to binary solver (already converted to index arrays)
+      let effectiveOptions: SolverOptions = mergedOptions;
+      if ((mergedOptions as Record<string, unknown>).initialValues !== undefined) {
+        const { initialValues: _drop, ...rest } = mergedOptions as SolverOptions & {
+          initialValues?: Record<string, number>;
+        };
+        effectiveOptions = rest;
+      }
+
+      const { result, runTime } = await solveBinary(payload, effectiveOptions, initialSolution);
+
+      return finalizeMetricsAndResult(
+        result,
+        runTime,
+        (valuesRecord, reducedCostsRecord, dualsRecord, slacksRecord) => {
+          const colValue = result.colValue;
+          const colDual = result.colDual;
+          for (let j = 0; j < variables.length; j++) {
+            const v = variables[j];
+            if (j < colValue.length && Number.isFinite(colValue[j])) {
+              let primal = Math.abs(colValue[j]) < 1e-9 ? 0 : colValue[j];
+              if (
+                !mergedOptions.relax &&
+                (v.type === "Integer" || v.type === "Binary") &&
+                Math.abs(primal - Math.round(primal)) <= 1e-5
+              ) {
+                primal = Math.round(primal) + 0;
+              }
+              setOwnProperty(valuesRecord, v.name, primal);
+            }
+            if (j < colDual.length && Number.isFinite(colDual[j])) {
+              setOwnProperty(
+                reducedCostsRecord,
+                v.name,
+                Math.abs(colDual[j]) < 1e-9 ? 0 : colDual[j]
+              );
+            }
+          }
+
+          const rowValue = result.rowValue;
+          const rowDual = result.rowDual;
+          for (let i = 0; i < constraints.length; i++) {
+            const c = constraints[i];
+            if (i < rowDual.length && Number.isFinite(rowDual[i])) {
+              setOwnProperty(dualsRecord, c.name, Math.abs(rowDual[i]) < 1e-9 ? 0 : rowDual[i]);
+            }
+            if (i < rowValue.length && Number.isFinite(rowValue[i])) {
+              const effectiveRhs = c.rhs - (c.lhs.constant || 0);
+              const slack = effectiveRhs - rowValue[i];
+              setOwnProperty(slacksRecord, c.name, Math.abs(slack) < 1e-9 ? 0 : slack);
+            }
+          }
+        }
+      );
+    }
+
+    // Explicit LpExportResult path (backwards compatibility & raw LP workflows)
+    const lpResult: LpExportResult = optionsOrLpResult;
     const { lpString, nameToVar, nameToConstraint } = lpResult;
 
     const initialValues: Record<string, number> = Object.create(null);
@@ -234,139 +473,57 @@ export class HighsSolver implements Solver {
     }
 
     const { result, runTime } = await solveLp(lpString, effectiveOptions);
-    const remainingOffset = result?.ObjectiveOffsetApplied ? 0 : offset;
 
-    const terminationStatus = mapHighsTerminationStatus(result?.Status, result?.StatusCode);
-    const isMip = mergedOptions.relax
-      ? false
-      : typeof result?.IsMip === "boolean"
-        ? result.IsMip
-        : modelData.variables.some((v) => v.type === "Integer" || v.type === "Binary");
-
-    const hasPrimalSolution = result?.HasPrimalSolution === true;
-
-    const status = mapHighsStatus(result?.Status, result?.StatusCode, hasPrimalSolution);
-
-    let objectiveValue: number | null = null;
-    if (hasPrimalSolution && typeof result?.ObjectiveValue === "number" && Number.isFinite(result.ObjectiveValue)) {
-      objectiveValue = result.ObjectiveValue + remainingOffset;
-    }
-
-    let objectiveBound: number | undefined;
-    let relativeGap: number | undefined;
-    let absoluteGap: number | undefined;
-
-    if (typeof result?.MipDualBound === "number" && Number.isFinite(result.MipDualBound)) {
-      objectiveBound = result.MipDualBound + remainingOffset;
-    } else if (!isMip && terminationStatus === "Optimal" && objectiveValue !== null) {
-      objectiveBound = objectiveValue;
-    }
-
-    if (objectiveValue !== null && objectiveBound !== undefined && Number.isFinite(objectiveBound)) {
-      absoluteGap = Math.abs(objectiveValue - objectiveBound);
-    }
-
-    if (remainingOffset !== 0 && isMip && objectiveValue !== null && objectiveBound !== undefined && absoluteGap !== undefined) {
-      if (absoluteGap === 0) {
-        relativeGap = 0;
-      } else if (Math.abs(objectiveValue) > 0) {
-        const shiftedGap = absoluteGap / Math.abs(objectiveValue);
-        relativeGap = Number.isFinite(shiftedGap) ? shiftedGap : undefined;
-      } else {
-        relativeGap = undefined;
-      }
-    } else if (typeof result?.MipGap === "number" && Number.isFinite(result.MipGap)) {
-      relativeGap = result.MipGap;
-    } else if (isMip && terminationStatus === "Optimal" && hasPrimalSolution && (absoluteGap === undefined || absoluteGap === 0)) {
-      relativeGap = 0;
-    }
-
-    if (!hasPrimalSolution) {
-      return {
-        status,
-        terminationStatus,
-        hasPrimalSolution: false,
-        objectiveValue: null,
-        ...(objectiveBound !== undefined ? { objectiveBound } : {}),
-        ...(relativeGap !== undefined ? { relativeGap } : {}),
-        ...(absoluteGap !== undefined ? { absoluteGap } : {}),
-        values: {},
-        reducedCosts: {},
-        duals: {},
-        slacks: {},
-        runTime,
-        raw: result,
-      };
-    }
-
-    const setOwnProperty = (record: Record<string, number>, key: string, value: number) => {
-      Object.defineProperty(record, key, {
-        value,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    };
-
-    const valuesRecord: Record<string, number> = {};
-    const dualsRecord: Record<string, number> = {};
-    const reducedCostsRecord: Record<string, number> = {};
-    const slacksRecord: Record<string, number> = {};
-
-    if (result.Columns) {
-      for (const [colName, colData] of Object.entries(result.Columns)) {
-        const v = nameToVar.get(colName);
-        if (v) {
-          if (typeof colData.Primal === "number" && Number.isFinite(colData.Primal)) {
-            let primal = Math.abs(colData.Primal) < 1e-9 ? 0 : colData.Primal;
-            if (
-              !mergedOptions.relax &&
-              (v.type === "Integer" || v.type === "Binary") &&
-              Math.abs(primal - Math.round(primal)) <= 1e-5
-            ) {
-              primal = Math.round(primal) + 0;
-            }
-            setOwnProperty(valuesRecord, v.name, primal);
-          }
-          if (typeof colData.Dual === "number" && Number.isFinite(colData.Dual)) {
-            setOwnProperty(reducedCostsRecord, v.name, Math.abs(colData.Dual) < 1e-9 ? 0 : colData.Dual);
-          }
-        }
-      }
-    }
-
-    if (result.Rows) {
-      const rowsList: any[] = Array.isArray(result.Rows) ? result.Rows : Object.values(result.Rows);
-      for (const rowData of rowsList) {
-        const rowName = rowData.Name;
-        const c = rowName ? nameToConstraint.get(rowName) : undefined;
-        if (c) {
-          if (typeof rowData.Dual === "number" && Number.isFinite(rowData.Dual)) {
-            setOwnProperty(dualsRecord, c.name, Math.abs(rowData.Dual) < 1e-9 ? 0 : rowData.Dual);
-          }
-          if (typeof rowData.Primal === "number" && Number.isFinite(rowData.Primal)) {
-            const slack = c.rhs - rowData.Primal;
-            setOwnProperty(slacksRecord, c.name, Math.abs(slack) < 1e-9 ? 0 : slack);
-          }
-        }
-      }
-    }
-
-    return {
-      status,
-      terminationStatus,
-      hasPrimalSolution: true,
-      objectiveValue,
-      ...(objectiveBound !== undefined ? { objectiveBound } : {}),
-      ...(relativeGap !== undefined ? { relativeGap } : {}),
-      ...(absoluteGap !== undefined ? { absoluteGap } : {}),
-      values: valuesRecord,
-      reducedCosts: reducedCostsRecord,
-      duals: dualsRecord,
-      slacks: slacksRecord,
+    return finalizeMetricsAndResult(
+      result,
       runTime,
-      raw: result,
-    };
+      (valuesRecord, reducedCostsRecord, dualsRecord, slacksRecord) => {
+        if (result.Columns) {
+          for (const [colName, colData] of Object.entries(result.Columns)) {
+            const v = nameToVar.get(colName);
+            if (v) {
+              if (typeof colData.Primal === "number" && Number.isFinite(colData.Primal)) {
+                let primal = Math.abs(colData.Primal) < 1e-9 ? 0 : colData.Primal;
+                if (
+                  !mergedOptions.relax &&
+                  (v.type === "Integer" || v.type === "Binary") &&
+                  Math.abs(primal - Math.round(primal)) <= 1e-5
+                ) {
+                  primal = Math.round(primal) + 0;
+                }
+                setOwnProperty(valuesRecord, v.name, primal);
+              }
+              if (typeof colData.Dual === "number" && Number.isFinite(colData.Dual)) {
+                setOwnProperty(
+                  reducedCostsRecord,
+                  v.name,
+                  Math.abs(colData.Dual) < 1e-9 ? 0 : colData.Dual
+                );
+              }
+            }
+          }
+        }
+
+        if (result.Rows) {
+          const rowsList: any[] = Array.isArray(result.Rows)
+            ? result.Rows
+            : Object.values(result.Rows);
+          for (const rowData of rowsList) {
+            const rowName = rowData.Name;
+            const c = rowName ? nameToConstraint.get(rowName) : undefined;
+            if (c) {
+              if (typeof rowData.Dual === "number" && Number.isFinite(rowData.Dual)) {
+                setOwnProperty(dualsRecord, c.name, Math.abs(rowData.Dual) < 1e-9 ? 0 : rowData.Dual);
+              }
+              if (typeof rowData.Primal === "number" && Number.isFinite(rowData.Primal)) {
+                const slack = c.rhs - rowData.Primal;
+                setOwnProperty(slacksRecord, c.name, Math.abs(slack) < 1e-9 ? 0 : slack);
+              }
+            }
+          }
+        }
+      }
+    );
   }
 }
 

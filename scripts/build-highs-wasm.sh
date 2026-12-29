@@ -85,8 +85,10 @@ if [ ! -f "${SRC_DIR}/CMakeLists.txt" ]; then
   git clone --depth 1 --branch "${HIGHS_VERSION}" "${HIGHS_REPO}" "${SRC_DIR}"
 else
   echo "Using existing HiGHS source at ${SRC_DIR} (checking out ${HIGHS_VERSION})..."
-  git -C "${SRC_DIR}" fetch --depth 1 origin tag "${HIGHS_VERSION}" 2>/dev/null || \
-    git -C "${SRC_DIR}" fetch --depth 1 origin "${HIGHS_VERSION}"
+  if ! git -C "${SRC_DIR}" rev-parse --verify --quiet "${HIGHS_VERSION}^{commit}" >/dev/null 2>&1; then
+    git -C "${SRC_DIR}" fetch --depth 1 origin tag "${HIGHS_VERSION}" 2>/dev/null || \
+      git -C "${SRC_DIR}" fetch --depth 1 origin "${HIGHS_VERSION}"
+  fi
   git -C "${SRC_DIR}" checkout "${HIGHS_VERSION}" 2>/dev/null || \
     git -C "${SRC_DIR}" checkout FETCH_HEAD
 fi
@@ -96,8 +98,14 @@ echo "Configuring HiGHS CMake with emcmake..."
 mkdir -p "${BUILD_DIR}"
 cd "${BUILD_DIR}"
 
+if command -v ninja >/dev/null 2>&1; then
+  CMAKE_GENERATOR="Ninja"
+else
+  CMAKE_GENERATOR="Unix Makefiles"
+fi
+
 emcmake cmake "${SRC_DIR}" \
-  -G Ninja \
+  -G "${CMAKE_GENERATOR}" \
   -DCMAKE_BUILD_TYPE=Release \
   -DHIGHSINT64=OFF \
   -DHIGHS_NO_DEFAULT_THREADS=ON \
@@ -109,7 +117,12 @@ emcmake cmake "${SRC_DIR}" \
   -DCMAKE_C_FLAGS="-O3"
 
 echo "Compiling libhighs.a..."
-ninja libhighs.a
+if [ "${CMAKE_GENERATOR}" = "Ninja" ]; then
+  ninja libhighs.a
+else
+  JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+  cmake --build . --target highs -- -j"${JOBS}"
+fi
 
 LIB_HIGHS="${BUILD_DIR}/lib/libhighs.a"
 if [ ! -f "${LIB_HIGHS}" ]; then
@@ -135,7 +148,7 @@ em++ "${LIB_HIGHS}" \
   -sEXPORT_ES6=1 \
   -sEXPORT_NAME='createHiGHS' \
   -sEXPORTED_RUNTIME_METHODS="['FS','cwrap','ccall','stringToUTF8','UTF8ToString','getValue','setValue','addFunction','removeFunction','HEAP8','HEAPU8','HEAP32','HEAPU32','HEAPF64','wasmMemory']" \
-  -sEXPORTED_FUNCTIONS="['_Highs_create','_Highs_destroy','_Highs_clearModel','_Highs_version','_Highs_readModel','_Highs_run','_Highs_getNumCol','_Highs_getNumRow','_Highs_getNumNz','_Highs_getObjectiveValue','_Highs_getModelStatus','_Highs_getSolution','_Highs_getColName','_Highs_getRowName','_Highs_getColIntegrality','_Highs_changeObjectiveOffset','_Highs_getObjectiveOffset','_Highs_setBoolOptionValue','_Highs_setIntOptionValue','_Highs_setDoubleOptionValue','_Highs_setStringOptionValue','_Highs_setSolution','_Highs_setSparseSolution','_Highs_getIntInfoValue','_Highs_getDoubleInfoValue','_Highs_getInt64InfoValue','_Highs_setCallback','_Highs_startCallback','_Highs_stopCallback','_malloc','_free']" \
+  -sEXPORTED_FUNCTIONS="['_Highs_create','_Highs_destroy','_Highs_clearModel','_Highs_version','_Highs_readModel','_Highs_passModel','_Highs_run','_Highs_getNumCol','_Highs_getNumRow','_Highs_getNumNz','_Highs_getObjectiveValue','_Highs_getModelStatus','_Highs_getSolution','_Highs_getColName','_Highs_getRowName','_Highs_getColIntegrality','_Highs_changeObjectiveOffset','_Highs_getObjectiveOffset','_Highs_changeObjectiveSense','_Highs_changeColCost','_Highs_changeColsCostBySet','_Highs_changeColBounds','_Highs_changeColsBoundsBySet','_Highs_changeRowBounds','_Highs_changeRowsBoundsBySet','_Highs_addRows','_Highs_addCols','_Highs_deleteRowsBySet','_Highs_deleteColsBySet','_Highs_changeCoeff','_Highs_getBasis','_Highs_setBasis','_Highs_getDualRay','_Highs_getPrimalRay','_Highs_setBoolOptionValue','_Highs_setIntOptionValue','_Highs_setDoubleOptionValue','_Highs_setStringOptionValue','_Highs_setSolution','_Highs_setSparseSolution','_Highs_getIntInfoValue','_Highs_getDoubleInfoValue','_Highs_getInt64InfoValue','_Highs_setCallback','_Highs_startCallback','_Highs_stopCallback','_malloc','_free']" \
   -o "${OUTPUT_JS}"
 
 # Emscripten outputs runtime.wasm alongside runtime.js in the same directory

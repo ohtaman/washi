@@ -5,7 +5,7 @@ export type EmbeddedWasmSolver = "highs" | "pumpkin";
  * (`${version}:${wasmSha256.slice(0, 16)}:${runtimeSha256.slice(0, 16)}`).
  * Build scripts verify these match the on-disk WASM and runtime glue at build time.
  */
-export const HIGHS_EMBEDDED_WASM_COMPAT_ID = "v1.16.0:d1c2cb62726e24a7:2bd77844c41e9c91";
+export const HIGHS_EMBEDDED_WASM_COMPAT_ID = "v1.16.0:62a623b46ba9042e:05c15c8031f447b2";
 export const PUMPKIN_EMBEDDED_WASM_COMPAT_ID = "0.5.0:fc7ddaf3ae17fcc8:ea94cc1b794de550";
 
 export interface EmbeddedWasmProvider {

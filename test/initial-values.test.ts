@@ -304,7 +304,7 @@ describe("Primal Initial Values / MIP Warm Starts (Issue #48)", () => {
     });
 
     it("preserves __proto__ as an own initial-value column key in the solve/Worker payload and solved values", async () => {
-      const spy = vi.spyOn(workerClient, "solveLp");
+      const binSpy = vi.spyOn(workerClient, "solveBinary");
       try {
         const m = new Model("ProtoColumnKey");
         const proto = m.binary("__proto__", { initialValue: 1 });
@@ -314,13 +314,12 @@ describe("Primal Initial Values / MIP Warm Starts (Issue #48)", () => {
 
         const status = await m.solve({ presolve: "off" });
         expect(status).toBe("Optimal");
-        expect(spy).toHaveBeenCalledTimes(1);
+        expect(binSpy).toHaveBeenCalledTimes(1);
 
-        const passedInitialValues = spy.mock.calls[0][1]?.initialValues;
-        expect(passedInitialValues).toBeDefined();
-        expect(Object.hasOwn(passedInitialValues!, "__proto__")).toBe(true);
-        expect(passedInitialValues!["__proto__"]).toBe(1);
-        expect(passedInitialValues!.alt).toBe(0);
+        const passedInit = binSpy.mock.calls[0][2];
+        expect(passedInit).toBeDefined();
+        expect(Array.from(passedInit!.indices)).toEqual([0, 1]);
+        expect(Array.from(passedInit!.values)).toEqual([1, 0]);
 
         expect(proto.value).toBe(1);
         expect(alt.value).toBe(0);
@@ -333,7 +332,7 @@ describe("Primal Initial Values / MIP Warm Starts (Issue #48)", () => {
         expect(Object.hasOwn(checkRes.values, "__proto__")).toBe(true);
         expect(typeof checkRes.values["__proto__"]).toBe("number");
       } finally {
-        spy.mockRestore();
+        binSpy.mockRestore();
       }
     });
 

@@ -12,10 +12,17 @@ import {
   HIGHS_STATUS_NAMES,
   HIGHS_CONSTANTS,
   HighsUnsupportedOptionError,
+  type HighsBinaryModelPayload,
 } from "./driver.js";
 
 export type HighsInstance = Highs;
-export { HIGHS_STATUS_NAMES, HIGHS_CONSTANTS, HighsUnsupportedOptionError, Highs };
+export {
+  HIGHS_STATUS_NAMES,
+  HIGHS_CONSTANTS,
+  HighsUnsupportedOptionError,
+  Highs,
+  type HighsBinaryModelPayload,
+};
 
 const HIGHS_PASSTHROUGH_KEYS = [
   "mip_max_nodes",
@@ -772,6 +779,417 @@ export async function solveLpWithHighs(
         };
       }
     );
+  const endTime = performance.now();
+  const runTime = (endTime - startTime) / 1000;
+  return { result, runTime };
+}
+
+export interface HighsBinaryInitialSolution {
+  indices: Int32Array;
+  values: Float64Array;
+}
+
+export interface HighsBinaryIncumbentSnapshot {
+  objectiveValue: number;
+  mipDualBound?: number;
+  mipGap?: number;
+  colValue: Float64Array;
+}
+
+export interface RawHighsBinaryResult {
+  Status: string;
+  StatusCode: number;
+  ObjectiveValue: number;
+  ObjectiveOffsetApplied?: boolean;
+  PrimalSolutionStatus?: number;
+  DualSolutionStatus?: number;
+  HasPrimalSolution?: boolean;
+  HasDualSolution?: boolean;
+  IsMip?: boolean;
+  MipDualBound?: number;
+  MipGap?: number;
+  colValue: Float64Array;
+  colDual: Float64Array;
+  rowValue: Float64Array;
+  rowDual: Float64Array;
+}
+
+function buildHighsOptionMap(options: SolveOptions & Record<string, any>): Record<string, any> {
+  const highsOptions: Record<string, any> = {
+    output_flag: options.outputFlag ?? false,
+  };
+  if (options.timeLimit !== undefined) {
+    highsOptions.time_limit = options.timeLimit;
+  }
+  if (options.presolve !== undefined) {
+    highsOptions.presolve = options.presolve;
+  }
+  if (options.solver !== undefined) {
+    highsOptions.solver = options.solver;
+  }
+  if (options.relativeGap !== undefined) {
+    highsOptions.mip_rel_gap = options.relativeGap;
+  }
+  if (options.absoluteGap !== undefined) {
+    highsOptions.mip_abs_gap = options.absoluteGap;
+  }
+  for (const key of HIGHS_PASSTHROUGH_KEYS) {
+    if (options[key] !== undefined) {
+      highsOptions[key] = options[key];
+    }
+  }
+  return highsOptions;
+}
+
+/**
+ * Solve a binary CSR/CSC model payload directly via `Highs_passModel`,
+ * bypassing LP text serialization, Emscripten FS I/O, and name-lookup loops.
+ */
+export async function solveBinaryWithHighs(
+  payload: HighsBinaryModelPayload,
+  options: SolveOptions & {
+    onIncumbent?: (incumbent: HighsBinaryIncumbentSnapshot) => void;
+  } = {},
+  initialSolution?: HighsBinaryInitialSolution | null
+): Promise<{ result: RawHighsBinaryResult; runTime: number }> {
+  validateHighsOptions(options);
+
+  const emptyInterrupted = (): { result: RawHighsBinaryResult; runTime: number } => ({
+    result: {
+      Status: "Interrupted",
+      StatusCode: 17,
+      HasPrimalSolution: false,
+      HasDualSolution: false,
+      ObjectiveValue: NaN,
+      ObjectiveOffsetApplied: true,
+      colValue: new Float64Array(0),
+      colDual: new Float64Array(0),
+      rowValue: new Float64Array(0),
+      rowDual: new Float64Array(0),
+    },
+    runTime: 0,
+  });
+
+  if (options.signal?.aborted) {
+    return emptyInterrupted();
+  }
+
+  const highs = await getHighs(options);
+  if (options.signal?.aborted) {
+    return emptyInterrupted();
+  }
+
+  if (typeof highs.withBinaryModel !== "function") {
+    throw new Error(
+      "[WaSHI] HiGHS runtime is missing required withBinaryModel() / Highs_passModel API."
+    );
+  }
+
+  if (initialSolution) {
+    if (initialSolution.indices.length !== initialSolution.values.length) {
+      throw new Error(
+        "Invalid initialSolution: indices and values must have the same length."
+      );
+    }
+    for (let k = 0; k < initialSolution.indices.length; k++) {
+      const idx = initialSolution.indices[k];
+      const val = initialSolution.values[k];
+      if (!Number.isInteger(idx) || idx < 0 || idx >= payload.numCol) {
+        throw new Error(
+          `Invalid initialSolution column index ${String(idx)} (expected integer in [0, ${payload.numCol - 1}]).`
+        );
+      }
+      if (typeof val !== "number" || !Number.isFinite(val)) {
+        throw new Error(
+          `Invalid initial value at column index ${idx}: ${String(val)} (must be a finite number).`
+        );
+      }
+    }
+  }
+
+  const startTime = performance.now();
+  const highsOptions = buildHighsOptionMap(options);
+  const extraOffset = options.objectiveOffset ?? 0;
+
+  let isMip = false;
+  if (payload.integrality) {
+    for (let j = 0; j < payload.integrality.length; j++) {
+      if (payload.integrality[j] !== 0) {
+        isMip = true;
+        break;
+      }
+    }
+  }
+
+  const result = highs.withBinaryModel(
+    payload,
+    (m: HighsPersistentModel): RawHighsBinaryResult => {
+      if (extraOffset !== 0) {
+        const baseOffset = typeof m.getObjectiveOffset === "function" ? m.getObjectiveOffset() : payload.offset;
+        m.changeObjectiveOffset(baseOffset + extraOffset);
+      }
+
+      if (initialSolution && initialSolution.indices.length > 0) {
+        if (initialSolution.indices.length === payload.numCol) {
+          // Check if indices are densely 0..numCol-1 in order
+          let denseInOrder = true;
+          for (let j = 0; j < payload.numCol; j++) {
+            if (initialSolution.indices[j] !== j) {
+              denseInOrder = false;
+              break;
+            }
+          }
+          if (denseInOrder) {
+            m.setSolution({ colValue: initialSolution.values });
+          } else {
+            m.setSolution({
+              indices: initialSolution.indices,
+              values: initialSolution.values,
+            });
+          }
+        } else {
+          m.setSolution({
+            indices: initialSolution.indices,
+            values: initialSolution.values,
+          });
+        }
+      }
+
+      let lastIncumbentSnapshot: HighsBinaryIncumbentSnapshot | null = null;
+      let lastProgressEvent: SolveProgressEvent | null = null;
+
+      const extractProgressEvent = (event: any): SolveProgressEvent => {
+        const data = event?.data ?? {};
+        const elapsedSeconds =
+          typeof data.running_time === "number" && Number.isFinite(data.running_time)
+            ? data.running_time
+            : (performance.now() - startTime) / 1000;
+        const objectiveValue =
+          typeof data.mip_primal_bound === "number" && Number.isFinite(data.mip_primal_bound)
+            ? data.mip_primal_bound
+            : typeof data.objective_function_value === "number" && Number.isFinite(data.objective_function_value)
+              ? data.objective_function_value
+              : undefined;
+        const objectiveBound =
+          typeof data.mip_dual_bound === "number" && Number.isFinite(data.mip_dual_bound)
+            ? data.mip_dual_bound
+            : undefined;
+        const relativeGap =
+          typeof data.mip_gap === "number" && Number.isFinite(data.mip_gap)
+            ? data.mip_gap
+            : undefined;
+        const absoluteGap =
+          objectiveValue !== undefined && objectiveBound !== undefined
+            ? Math.abs(objectiveValue - objectiveBound)
+            : undefined;
+        const nodes =
+          typeof data.mip_node_count === "bigint"
+            ? Number(data.mip_node_count)
+            : typeof data.mip_node_count === "number" && Number.isFinite(data.mip_node_count)
+              ? data.mip_node_count
+              : undefined;
+        const iterations =
+          typeof data.mip_total_lp_iterations === "bigint"
+            ? Number(data.mip_total_lp_iterations)
+            : typeof data.simplex_iteration_count === "number" && Number.isFinite(data.simplex_iteration_count)
+              ? data.simplex_iteration_count
+              : typeof data.ipm_iteration_count === "number" && Number.isFinite(data.ipm_iteration_count)
+                ? data.ipm_iteration_count
+                : undefined;
+        const message =
+          typeof event?.message === "string" && event.message.trim().length > 0
+            ? event.message.trim()
+            : undefined;
+        const prog: SolveProgressEvent = {
+          elapsedTime: elapsedSeconds,
+          elapsedSeconds,
+          ...(objectiveValue !== undefined ? { objectiveValue } : {}),
+          ...(objectiveBound !== undefined ? { objectiveBound } : {}),
+          ...(relativeGap !== undefined ? { relativeGap } : {}),
+          ...(absoluteGap !== undefined ? { absoluteGap } : {}),
+          ...(nodes !== undefined ? { nodes } : {}),
+          ...(iterations !== undefined ? { iterations } : {}),
+          ...(message !== undefined ? { message } : {}),
+        };
+        lastProgressEvent = prog;
+        return prog;
+      };
+
+      const captureIncumbentFromEvent = (event: any) => {
+        const data = event?.data;
+        if (!data || !(data.mip_solution instanceof Float64Array)) {
+          return;
+        }
+        const obj =
+          typeof data.objective_function_value === "number" && Number.isFinite(data.objective_function_value)
+            ? data.objective_function_value
+            : typeof data.mip_primal_bound === "number" && Number.isFinite(data.mip_primal_bound)
+              ? data.mip_primal_bound
+              : NaN;
+        if (Number.isFinite(obj)) {
+          lastIncumbentSnapshot = {
+            objectiveValue: obj,
+            ...(typeof data.mip_dual_bound === "number" && Number.isFinite(data.mip_dual_bound)
+              ? { mipDualBound: data.mip_dual_bound }
+              : {}),
+            ...(typeof data.mip_gap === "number" && Number.isFinite(data.mip_gap)
+              ? { mipGap: data.mip_gap }
+              : {}),
+            colValue: data.mip_solution.slice(),
+          };
+          options.onIncumbent?.(lastIncumbentSnapshot);
+        }
+      };
+
+      let didInterrupt = false;
+      const hasCallbacks = Boolean(options.signal || options.onProgress || options.onIncumbent);
+      if (hasCallbacks) {
+        const cbTypes = highs.constants?.callbackType ?? HIGHS_CONSTANTS.callbackType;
+        const handleInterrupt = (event: any): undefined => {
+          if (options.signal?.aborted) {
+            didInterrupt = true;
+            event.interrupt();
+            return undefined;
+          }
+          if (options.onProgress) {
+            options.onProgress(extractProgressEvent(event));
+            if (options.signal?.aborted) {
+              didInterrupt = true;
+              event.interrupt();
+            }
+          }
+          return undefined;
+        };
+
+        const callbacks: Record<number, (event: any) => undefined> = {
+          [cbTypes.simplexInterrupt]: handleInterrupt,
+          [cbTypes.ipmInterrupt]: handleInterrupt,
+          [cbTypes.mipInterrupt]: handleInterrupt,
+          [cbTypes.mipImprovingSolution]: (event: any): undefined => {
+            captureIncumbentFromEvent(event);
+            if (options.onProgress && !options.signal?.aborted) {
+              options.onProgress(extractProgressEvent(event));
+            }
+            return undefined;
+          },
+          [cbTypes.mipLogging]: (event: any): undefined => {
+            if (options.onProgress && !options.signal?.aborted) {
+              options.onProgress(extractProgressEvent(event));
+            }
+            return undefined;
+          },
+        };
+        m.run(callbacks);
+      } else {
+        m.run();
+      }
+
+      let statusCode: number = m.getModelStatus();
+      if (didInterrupt) {
+        statusCode = 17;
+      }
+      const statusStr = HIGHS_STATUS_NAMES[statusCode] ?? "Unknown";
+
+      let primalSolutionStatus = 0;
+      let dualSolutionStatus = 0;
+      try {
+        primalSolutionStatus = Number(m.info.get("primal_solution_status"));
+      } catch {
+        // Unavailable info
+      }
+      try {
+        dualSolutionStatus = Number(m.info.get("dual_solution_status"));
+      } catch {
+        // Unavailable info
+      }
+      const feasibleCode = highs.constants?.solutionStatus?.feasible ?? 2;
+      const hasNativePrimal = primalSolutionStatus === feasibleCode;
+      const hasDualSolution = dualSolutionStatus === feasibleCode;
+
+      const sol = hasNativePrimal || hasDualSolution ? m.getSolution() : null;
+
+      let hasPrimalSolution = hasNativePrimal;
+      let colValue: Float64Array = new Float64Array(0);
+      let colDual: Float64Array = new Float64Array(0);
+      let rowValue: Float64Array = new Float64Array(0);
+      let rowDual: Float64Array = new Float64Array(0);
+
+      if (!hasNativePrimal && lastIncumbentSnapshot !== null) {
+        hasPrimalSolution = true;
+        colValue = (lastIncumbentSnapshot as HighsBinaryIncumbentSnapshot).colValue;
+      } else if (sol) {
+        if (hasNativePrimal) {
+          colValue = sol.colValue;
+          rowValue = sol.rowValue;
+        }
+        if (!isMip && hasDualSolution) {
+          colDual = sol.colDual;
+          rowDual = sol.rowDual;
+        }
+      }
+
+      const objectiveValue = hasNativePrimal
+        ? m.getObjectiveValue()
+        : lastIncumbentSnapshot !== null
+          ? (lastIncumbentSnapshot as HighsBinaryIncumbentSnapshot).objectiveValue
+          : NaN;
+
+      let mipDualBound: number | undefined;
+      let mipGap: number | undefined;
+      if (isMip) {
+        try {
+          const rawBound = Number(m.info.get("mip_dual_bound"));
+          if (Number.isFinite(rawBound)) {
+            mipDualBound = rawBound;
+          }
+        } catch {
+          // Unavailable info
+        }
+        if (
+          mipDualBound === undefined &&
+          lastProgressEvent &&
+          (lastProgressEvent as SolveProgressEvent).objectiveBound !== undefined
+        ) {
+          mipDualBound = (lastProgressEvent as SolveProgressEvent).objectiveBound;
+        }
+        try {
+          const rawGap = Number(m.info.get("mip_gap"));
+          if (Number.isFinite(rawGap)) {
+            mipGap = rawGap;
+          }
+        } catch {
+          // Unavailable info
+        }
+        if (
+          mipGap === undefined &&
+          lastProgressEvent &&
+          (lastProgressEvent as SolveProgressEvent).relativeGap !== undefined
+        ) {
+          mipGap = (lastProgressEvent as SolveProgressEvent).relativeGap;
+        }
+      }
+
+      return {
+        Status: HIGHS_STATUS_NAMES[statusCode] ?? statusStr,
+        StatusCode: statusCode,
+        PrimalSolutionStatus: primalSolutionStatus,
+        DualSolutionStatus: dualSolutionStatus,
+        HasPrimalSolution: hasPrimalSolution,
+        HasDualSolution: !isMip && hasDualSolution,
+        IsMip: isMip,
+        ObjectiveValue: objectiveValue,
+        ObjectiveOffsetApplied: true,
+        MipDualBound: mipDualBound,
+        MipGap: mipGap,
+        colValue,
+        colDual,
+        rowValue,
+        rowDual,
+      };
+    },
+    highsOptions
+  );
+
   const endTime = performance.now();
   const runTime = (endTime - startTime) / 1000;
   return { result, runTime };
