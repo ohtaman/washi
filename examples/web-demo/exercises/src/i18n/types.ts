@@ -1,4 +1,4 @@
-import type { Locale, ProblemRole, VerdictStatus } from "../types.js";
+import type { Locale, Lp2dWidgetPreset, PartId, ProblemRole, VerdictStatus } from "../types.js";
 
 export interface ExercisesUiStrings {
   brandTitle: string;
@@ -101,6 +101,61 @@ export interface ExercisesUiStrings {
     toggleLabel: string;
     switchToDark: string;
     switchToLight: string;
+  };
+  parts: Record<PartId, { kicker: string; title: string; description: string }>;
+  learning: {
+    goalLabel: string;
+    takeawayLabel: string;
+    readEditorialBtn: string;
+  };
+  lp2dWidget: {
+    presets: Record<Lp2dWidgetPreset, { title: string; subtitle: string }>;
+    axisC: string;
+    axisL: string;
+    legendFlour: string;
+    legendButter: string;
+    legendMinTotal: string;
+    legendObjective: string;
+    goals: Record<"max_profit" | "max_items" | "min_time", string>;
+    goalLabels: { groupAria: string };
+    varTypes: Record<"continuous" | "integer" | "binary", string>;
+    varTypeLabels: { groupAria: string };
+    brokenPresets: Record<"ac" | "violation" | "unbounded" | "infeasible", string>;
+    brokenPresetAria: string;
+    controls: {
+      flourToggle: string;
+      butterToggle: string;
+      minTotalToggle: string;
+      flourCap: string;
+      butterCap: string;
+      minTotal: string;
+    };
+    statusBadges: {
+      AC: string;
+      VIOLATION: string;
+      UNBOUNDED: string;
+      INFEASIBLE: string;
+    };
+    readout: {
+      solutionLabel: string;
+      profitLabel: string;
+      itemsLabel: string;
+      timeLabel: string;
+      unboundedCoords: string;
+      infeasibleCoords: string;
+      unboundedCallout: string;
+      infeasibleCallout: string;
+      svgTitlePrefix: string;
+      violationFlour: (used: string, cap: string) => string;
+      violationButter: (used: string, cap: string) => string;
+      violationMinTotal: (total: string, min: string) => string;
+      reasonAc: string;
+      reasonViolation: (details: string) => string;
+      reasonUnbounded: string;
+      reasonInfeasible: string;
+      reasonBinaryAc: string;
+      reasonIntegerAc: string;
+    };
   };
   localeNames: Record<Locale, string>;
 }

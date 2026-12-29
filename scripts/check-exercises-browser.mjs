@@ -182,6 +182,8 @@ async function run() {
       `Expected crisp white Plan C canvas rgb(255, 255, 255), got ${indexLayout.bodyBg}`
     );
     assert(indexLayout.tocListCount >= 1, "Expected .toc-list on Exercise Index");
+    const partHeaderCount = await page.locator(".part-header").count();
+    assert(partHeaderCount === 2, `Expected 2 .part-header sections (Part I & Part II), got ${partHeaderCount}`);
     assert(
       indexLayout.tocRowCount === expectedTocRows,
       `Expected ${expectedTocRows} .toc-row items (#000 + ${availableChapterCount} chapters), got ${indexLayout.tocRowCount}`
@@ -556,6 +558,18 @@ async function run() {
       } else if (id === "001") {
         const sideProg = await page.locator("#sidebar-progress-text").textContent();
         assert(sideProg?.includes("1 / 100"), `Expected sidebar progress 1 / 100 after #001 WaSHI AC, got ${sideProg}`);
+        await page.click('#judge-results [data-action="open-editorial"]');
+        await page.waitForFunction(
+          () => !document.querySelector("#stmt-panel-editorial")?.hasAttribute("hidden")
+        );
+        await page.waitForSelector("#editorial-lp2d-mount svg");
+        await page.click('#editorial-lp2d-mount [data-lp2d-goal="min_time"]');
+        const lp2dCoords = await page.locator("#lp2d-coords").textContent();
+        assert(
+          lp2dCoords?.includes("(0, 6)") && lp2dCoords?.includes("180"),
+          `Expected #001 interactive widget min_time readout '(0, 6)' and '180', got '${lp2dCoords}'`
+        );
+        await page.click("#stmt-tab-problem");
       }
 
       // Verify overlay stays aligned right after loading full solution

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   trackExerciseEvent,
@@ -2089,6 +2091,8 @@ describe("Exercises Platform — Analytics Telemetry (WaSHI vs PuLP)", () => {
       tabPulp,
       stmtTabProblem,
       stmtTabEditorial,
+      stmtPanelProblem,
+      stmtPanelEditorial,
       solWashiBtn,
       solPulpBtn,
       runWashiBtn,
@@ -2590,5 +2594,147 @@ describe("Exercises Platform — Analytics Telemetry (WaSHI vs PuLP)", () => {
     await expect(hNone.clickTarget(hNone.solWashiBtn)).resolves.toBeUndefined();
     await expect(hNone.clickTarget(hNone.solWashiBtn)).resolves.toBeUndefined();
     await expect(hNone.clickTarget(hNone.runWashiBtn)).resolves.toBeUndefined();
+  });
+
+  it('switches to the Editorial tab when clicking [data-action="open-editorial"] in AC results', async () => {
+    const h = setupExercisesHarness({
+      initialUrl: "https://washi.ohtaman.dev/exercises/?id=001&lang=en",
+      analyticsMode: "none",
+    });
+    const app = h.attachApp(new ExercisesApp(h.root));
+    await app.whenIdle();
+
+    const openEdBtn = h.makeNavLink("001");
+    openEdBtn.dataset = { action: "open-editorial" };
+    openEdBtn.closest = (sel: string) => (sel === '[data-action="open-editorial"]' ? openEdBtn : null);
+    await h.clickTarget(openEdBtn);
+
+    expect(h.stmtTabEditorial.getAttribute("aria-selected")).toBe("true");
+    expect(h.stmtTabProblem.getAttribute("aria-selected")).toBe("false");
+    expect(h.stmtPanelEditorial.hasAttribute("hidden")).toBe(false);
+    expect(h.stmtPanelProblem.hasAttribute("hidden")).toBe(true);
+  });
+});
+
+describe("Exercises Platform — Curriculum Structure, Learning Goals & AC Takeaways", () => {
+  function decodeEntities(html: string): string {
+    return html
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("groups chapters into Part I (foundations) and Part II (practice) without pill capsules or coined Japanese terms", () => {
+    expect(CHAPTERS.slice(0, 5).every((ch) => ch.part === "foundations")).toBe(true);
+    expect(CHAPTERS.slice(5).every((ch) => ch.part === "practice")).toBe(true);
+
+    const state = createEmptyProgress();
+    for (const locale of ["en", "ja", "zh"] as const) {
+      const indexHtml = renderExerciseIndexHtml({
+        locale,
+        strings: UI_STRINGS[locale],
+        chapters: CHAPTERS,
+        problems: PROBLEMS,
+        progress: state,
+      });
+      expect(indexHtml).toContain('class="part-header"');
+      expect(indexHtml).toContain('class="book-sidebar-part-title"');
+      expect(decodeEntities(indexHtml)).toContain(UI_STRINGS[locale].parts.foundations.title);
+      expect(decodeEntities(indexHtml)).toContain(UI_STRINGS[locale].parts.practice.title);
+      expect(indexHtml).not.toContain("paradigm-pill");
+      expect(indexHtml).not.toContain("role-pill");
+      expect(indexHtml).not.toContain("prov-badge");
+    }
+
+    const jaCatalog = readFileSync(
+      resolve(import.meta.dirname, "../examples/web-demo/exercises/src/locales/ja.json"),
+      "utf8"
+    );
+    expect(jaCatalog).not.toContain("\u57fa\u672c\u5b9a\u77f3");
+    expect(jaCatalog).not.toContain("\u7dda\u5f62\u5316\u6280\u5de7");
+    expect(jaCatalog).not.toContain("\u5bfe\u79f0\u6027\u7834\u58ca");
+  });
+
+  it("renders learningGoal on overview/workspace when set, takeaway & widget on #001 editorial, and AC open-editorial CTA", async () => {
+    const p001 = PROBLEMS.find((p) => p.meta.id === "001")!;
+    const p010 = PROBLEMS.find((p) => p.meta.id === "010")!;
+    expect(p001.meta.interactiveWidget).toBe("objective-constraints");
+
+    const state = createEmptyProgress();
+    for (const locale of ["en", "ja", "zh"] as const) {
+      const indexHtml = renderExerciseIndexHtml({
+        locale,
+        strings: UI_STRINGS[locale],
+        chapters: CHAPTERS,
+        problems: PROBLEMS,
+        progress: state,
+      });
+      expect(indexHtml).toMatch(/data-problem-id="001"[\s\S]*?class="toc-row-goal"/);
+      expect(decodeEntities(indexHtml)).toContain(p001.meta.learningGoal![locale]);
+      expect(indexHtml).not.toMatch(/data-problem-id="010"[\s\S]*?class="toc-row-goal"/);
+
+      const p001Md = await p001.loadMarkdown(locale);
+      const p001Ed = await p001.loadEditorial!(locale);
+      const ws001 = renderWorkspaceHtml({
+        locale,
+        strings: UI_STRINGS[locale],
+        chapters: CHAPTERS,
+        problems: PROBLEMS,
+        problem: p001,
+        problemMarkdown: p001Md,
+        editorialMarkdown: p001Ed,
+        prevProblem: PROBLEMS[0],
+        nextProblem: PROBLEMS[2],
+        progress: state,
+        activeRuntime: "washi",
+        washiCode: p001.washiStarter,
+        pulpCode: p001.pulpStarter,
+      });
+      expect(ws001).toContain('class="ws-learning-goal"');
+      expect(ws001).toContain('class="editorial-takeaway"');
+      expect(decodeEntities(ws001)).toContain(p001.meta.takeaway![locale]);
+      expect(ws001).toContain('id="editorial-lp2d-mount"');
+      expect(ws001).toContain('data-widget="objective-constraints"');
+      expect(ws001).not.toContain('details class="hint-accordion"');
+
+      const p010Md = await p010.loadMarkdown(locale);
+      const ws010 = renderWorkspaceHtml({
+        locale,
+        strings: UI_STRINGS[locale],
+        chapters: CHAPTERS,
+        problems: PROBLEMS,
+        problem: p010,
+        problemMarkdown: p010Md,
+        prevProblem: PROBLEMS.find((p) => p.meta.id === "009") ?? null,
+        nextProblem: null,
+        progress: state,
+        activeRuntime: "washi",
+        washiCode: p010.washiStarter,
+        pulpCode: p010.pulpStarter,
+      });
+      expect(ws010).not.toContain('class="ws-learning-goal"');
+      expect(ws010).not.toContain('class="editorial-takeaway"');
+      expect(ws010).not.toContain('id="editorial-lp2d-mount"');
+
+      const acWithEditorial = renderResultsHtml(locale, UI_STRINGS[locale], {
+        overallStatus: "AC",
+        cases: [{ name: "Case 1", verdict: { status: "AC", ok: true, message: "OK" } }],
+        logs: [],
+        runTimeMs: 10,
+        nextProblemId: "002",
+        takeaway: p001.meta.takeaway![locale],
+        hasEditorial: true,
+      });
+      expect(acWithEditorial).toContain('data-action="open-editorial"');
+      expect(acWithEditorial).toContain('class="ac-takeaway"');
+      expect(decodeEntities(acWithEditorial)).toContain(p001.meta.takeaway![locale]);
+    }
   });
 });

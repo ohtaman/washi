@@ -4,6 +4,10 @@ export type RuntimeId = "washi" | "pulp";
 
 export type ParadigmId = "LP" | "QP" | "MIP" | "CP" | "SMT";
 
+export type PartId = "foundations" | "practice";
+
+export type Lp2dWidgetPreset = "objective-constraints" | "broken-states" | "variable-types";
+
 export type ProblemRole = "tutorial" | "intro" | "core" | "applied" | "capstone";
 
 export type ScaffoldLevel = "fix-one-line" | "fill-in" | "scratch";
@@ -52,6 +56,9 @@ export interface ProblemMeta {
   solvers: string[];
   title: LocalizedString;
   subtitle: LocalizedString;
+  learningGoal?: LocalizedString;
+  takeaway?: LocalizedString;
+  interactiveWidget?: Lp2dWidgetPreset;
   tags: Record<Locale, string[]>;
   provenance: ProvenanceMeta;
   discussionNumber?: number;
@@ -59,6 +66,7 @@ export interface ProblemMeta {
 
 export interface ChapterInfo {
   chapter: number;
+  part: PartId;
   idRange: string;
   available: boolean;
   title: LocalizedString;

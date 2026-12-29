@@ -135,6 +135,102 @@
       "switchToDark": "深色",
       "switchToLight": "浅色"
     },
+    "parts": {
+      "foundations": {
+        "kicker": "第一部分",
+        "title": "基础与核心建模方法",
+        "description": "从线性规划、MIP 常见模式、线性化技巧到约束规划与 SMT，系统掌握数学优化建模能力。"
+      },
+      "practice": {
+        "kicker": "第二部分",
+        "title": "行业实践与大规模分解",
+        "description": "综合运用多种建模范式，解决路径规划、供应链、排班调度、不确定性与大规模分解问题。"
+      }
+    },
+    "learning": {
+      "goalLabel": "学习目标",
+      "takeawayLabel": "现在已掌握",
+      "readEditorialBtn": "查看题解"
+    },
+    "lp2dWidget": {
+      "presets": {
+        "objective-constraints": {
+          "title": "交互体验：约束决定范围，目标函数选择顶点",
+          "subtitle": "切换优化目标或拖动上限滑块，观察可行域与最优解顶点的变化。"
+        },
+        "broken-states": {
+          "title": "交互体验：理解 VIOLATION / UNBOUNDED / INFEASIBLE",
+          "subtitle": "勾选或取消约束、调整最低产量要求，直观查看每种求解状态的成因。"
+        },
+        "variable-types": {
+          "title": "交互体验：连续变量、整数变量与 0-1 变量对比",
+          "subtitle": "在相同约束下切换变量类型，对比松弛可行域与离散格点最优解。"
+        }
+      },
+      "axisC": "牛角包 c",
+      "axisL": "吐司 l",
+      "legendFlour": "面粉上限",
+      "legendButter": "黄油上限",
+      "legendMinTotal": "最低总产量",
+      "legendObjective": "目标等值线",
+      "goals": {
+        "max_profit": "最大化利润 (40c + 70l)",
+        "max_items": "最大化总产量 (c + l)",
+        "min_time": "最小化工时 (50c + 30l)"
+      },
+      "goalLabels": {
+        "groupAria": "优化目标"
+      },
+      "varTypes": {
+        "continuous": "连续变量",
+        "integer": "整数变量",
+        "binary": "0-1 变量"
+      },
+      "varTypeLabels": {
+        "groupAria": "决策变量类型"
+      },
+      "brokenPresets": {
+        "ac": "正常 (AC)",
+        "violation": "遗漏约束 (VIOLATION)",
+        "unbounded": "无上界 (UNBOUNDED)",
+        "infeasible": "约束冲突 (INFEASIBLE)"
+      },
+      "brokenPresetAria": "状态预设",
+      "controls": {
+        "flourToggle": "启用面粉上限约束",
+        "butterToggle": "启用黄油上限约束",
+        "minTotalToggle": "启用最低总产量约束",
+        "flourCap": "面粉上限",
+        "butterCap": "黄油上限",
+        "minTotal": "最低总数"
+      },
+      "statusBadges": {
+        "AC": "AC · 最优解",
+        "VIOLATION": "VIOLATION · 违反规则",
+        "UNBOUNDED": "UNBOUNDED · 无界",
+        "INFEASIBLE": "INFEASIBLE · 无可行解"
+      },
+      "readout": {
+        "solutionLabel": "求解结果 (c, l)",
+        "profitLabel": "利润",
+        "itemsLabel": "总产量",
+        "timeLabel": "工时",
+        "unboundedCoords": "无界发散 (c, l → ∞)",
+        "infeasibleCoords": "无解（可行域为空）",
+        "unboundedCallout": "目标值 → +∞",
+        "infeasibleCallout": "无可行区域",
+        "svgTitlePrefix": "二维可行域示意图",
+        "violationFlour": "面粉 {used} > {cap}",
+        "violationButter": "黄油 {used} > {cap}",
+        "violationMinTotal": "总产量 {total} < {min}",
+        "reasonAc": "满足全部三条规则，并位于目标函数最优的可行域顶点。",
+        "reasonViolation": "突破了被关闭的规则（{details}）。",
+        "reasonUnbounded": "缺少上限约束时，产量可以无限增大导致目标值发散。",
+        "reasonInfeasible": "资源上限与最低总产量相互矛盾，不存在同时满足的点。",
+        "reasonBinaryAc": "变量仅能取 0 或 1，每种商品最多只能生产 1 单位。",
+        "reasonIntegerAc": "限制为整数格点会消除小数解，并带来少许目标值变化。"
+      }
+    },
     "localeNames": {
       "en": "EN",
       "ja": "日本語",
@@ -143,7 +239,7 @@
   },
   "chapters": {
     "1": {
-      "title": "建模基础——决策变量、约束条件与目标函数",
+      "title": "数学优化基础——决策变量、约束条件与目标函数",
       "description": "从一行改错的即时运行开始，循序渐进掌握线性不等式、整数与 0-1 变量、二维分配矩阵、多周期库存平衡以及开关关联混合整数建模。"
     },
     "2": {

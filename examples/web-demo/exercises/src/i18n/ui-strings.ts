@@ -77,6 +77,22 @@ function buildUiStrings(catalog: typeof enLocale.ui): ExercisesUiStrings {
       nextProblemBtn: (nextId) => formatTemplate(catalog.results.nextProblemBtn, { nextId }),
     },
     theme: catalog.theme,
+    parts: catalog.parts,
+    learning: catalog.learning,
+    lp2dWidget: {
+      ...catalog.lp2dWidget,
+      readout: {
+        ...catalog.lp2dWidget.readout,
+        violationFlour: (used, cap) =>
+          formatTemplate(catalog.lp2dWidget.readout.violationFlour, { used, cap }),
+        violationButter: (used, cap) =>
+          formatTemplate(catalog.lp2dWidget.readout.violationButter, { used, cap }),
+        violationMinTotal: (total, min) =>
+          formatTemplate(catalog.lp2dWidget.readout.violationMinTotal, { total, min }),
+        reasonViolation: (details) =>
+          formatTemplate(catalog.lp2dWidget.readout.reasonViolation, { details }),
+      },
+    },
     localeNames: catalog.localeNames,
   };
 }
