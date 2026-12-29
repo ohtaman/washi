@@ -75,10 +75,10 @@ export async function solve(input: P077Input): Promise<P077Output> {
   await m.solve();
 
   return {
-    // Decode assigned shift index per (staff, day); -1 if off (rounded for tolerance safety)
+    // Decode assigned shift index per (staff, day); -1 if off
     schedule: x.map((staffDays) =>
       staffDays.map((dayVars) =>
-        dayVars.findIndex((v) => Math.round(v.value!) === 1)
+        dayVars.findIndex((v) => v.value! === 1)
       )
     ),
     totalCost: m.objectiveValue!,

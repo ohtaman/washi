@@ -71,7 +71,7 @@ Every exercise uses a consistent 4-section editorial loaded lazily into the `Edi
     );
     ```
   - **Use vector/matrix helpers (`sum`, `dot`, array `m.continuous(n, ...)`, `.map()`, `.flatMap()`)** rather than imperative accumulator loops.
-  - **Clean outputs**: Use `v.value!` directly for continuous LP results, and normalize integer/binary solutions cleanly with `Math.round(v.value!)` (converting `-0` to `0` if needed via `|| 0`).
+  - **Clean outputs**: Read `v.value!` and `m.objectiveValue!` directly. WaSHI automatically normalizes solved `Integer`/`Binary` variable values and provably-integer `m.objectiveValue` (rounding within `1e-5` of an integer and converting `-0` to `0` when not LP-relaxed), so do **not** wrap them in redundant `Math.round(...) || 0`. Reserve `Math.round(...) || 0` for `Continuous` variables whose optimum is guaranteed integral only by problem structure (e.g., McCormick `[0, 1]` product variables or continuous epigraph variables).
   - Omit unnecessary `if (status !== "Optimal")` throw scaffolding unless multi-status branching is part of the problem; both the WaSHI runner (`washi-runner.ts`) and the Python runner (`pyodide-worker.ts`) report `solverStatus` (`Infeasible`, `Unbounded`, `NotSolved`) directly to `applySolverStatusToVerdict()`.
 - **Idiomatic PuLP (Python) + HiGHS**:
   - Model problems using `pulp.LpProblem(...)`, `pulp.LpVariable(...)`, `pulp.lpSum(...)` / `pulp.lpDot(...)`, and solve silently with `prob.solve(pulp.HiGHS(msg=False))` (the browser Pyodide worker also defaults `prob.solve()` to `pulp.HiGHS(msg=False)`).

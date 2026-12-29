@@ -47,9 +47,7 @@ export async function solve(input: P039Input): Promise<P039Output> {
   );
 
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    grid: grid.map((row) => row.map((v) => Math.round(v.value!) || 0)),
+    grid: grid.map((row) => row.map((v) => v.value!)),
   };
 }

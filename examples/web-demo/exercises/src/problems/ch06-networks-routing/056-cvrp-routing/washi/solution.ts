@@ -64,11 +64,11 @@ export async function solve(input: P056Input): Promise<P056Output> {
   // Reconstruct each vehicle route starting and ending at depot 0
   const routes: number[][] = [];
   for (let j = 1; j < n; j++) {
-    if (Math.round(x[0][j]!.value!) === 1) {
+    if (x[0][j]!.value! === 1) {
       const route = [0, j];
       let cur = j;
       while (cur !== 0) {
-        const nxt = x[cur].findIndex((v) => v !== null && Math.round(v.value!) === 1);
+        const nxt = x[cur].findIndex((v) => v !== null && v.value! === 1);
         route.push(nxt);
         cur = nxt;
       }

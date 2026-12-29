@@ -67,7 +67,7 @@ async function solveWindow(
   }
 
   return {
-    setups: y.map((v) => Math.round(v.value ?? 0) || 0),
+    setups: y.map((v) => v.value ?? 0),
     production: p.map((v) => Math.max(0, v.value ?? 0)),
     inventory: inv.map((v) => Math.max(0, v.value ?? 0)),
     totalCost: m.objectiveValue,

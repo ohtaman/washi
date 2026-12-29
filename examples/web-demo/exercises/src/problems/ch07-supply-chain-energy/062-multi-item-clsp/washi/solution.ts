@@ -65,8 +65,7 @@ export async function solve(input: P062Input): Promise<P062Output> {
   await m.solve();
 
   return {
-    // Round binary setup indicators to strip solver tolerance noise
-    setups: setups.map((row) => row.map((v) => Math.round(v.value!) || 0)),
+    setups: setups.map((row) => row.map((v) => v.value!)),
     production: production.map((row) => row.map((v) => v.value!)),
     inventory: inventory.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,

@@ -56,7 +56,7 @@ async function checkMachineSchedule(
   for (const j of jobs) {
     const v = vars.get(j)!;
     const val = res.values[v.name] ?? v.value ?? input.releaseTimes[j];
-    starts.set(j, Math.round(val));
+    starts.set(j, val);
   }
   return { sat: true, starts };
 }

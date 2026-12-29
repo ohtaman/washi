@@ -36,9 +36,7 @@ export async function solve(input: P082Input): Promise<P082Output> {
     )
   );
   await m1.solve();
-
-  // Round binary values to extract exact room indices
-  const assignment = x.map((row) => row.findIndex((v) => Math.round(v.value!) === 1));
+  const assignment = x.map((row) => row.findIndex((v) => v.value! === 1));
   const totalValuation = assignment.reduce(
     (acc, r, i) => acc + input.valuations[i][r],
     0

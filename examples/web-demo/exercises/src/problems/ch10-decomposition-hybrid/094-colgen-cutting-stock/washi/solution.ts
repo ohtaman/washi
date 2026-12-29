@@ -64,8 +64,8 @@ export async function solve(input: P094Input): Promise<P094Output> {
       if (reducedCost >= -1e-5) return null;
 
       genCounter++;
-      // Round integer pattern counts from pricing subproblem
-      const pat = a.map((v) => Math.round(v.value ?? 0) || 0);
+      // Extract pattern from pricing subproblem
+      const pat = a.map((v) => v.value ?? 0);
       const coeffs: Record<string, number> = {};
       for (let i = 0; i < m; i++) {
         if (pat[i] > 0) coeffs[`demand_${i}`] = pat[i];
@@ -86,14 +86,14 @@ export async function solve(input: P094Input): Promise<P094Output> {
   const counts: number[] = [];
 
   for (const { variable, pattern } of initCols) {
-    const cnt = Math.round(result.values[variable.name] ?? 0) || 0;
+    const cnt = result.values[variable.name] ?? 0;
     if (cnt > 0) {
       patterns.push(pattern);
       counts.push(cnt);
     }
   }
   for (const { variable, proposal } of result.generatedColumns) {
-    const cnt = Math.round(result.values[variable.name] ?? 0) || 0;
+    const cnt = result.values[variable.name] ?? 0;
     if (cnt > 0 && proposal.meta) {
       patterns.push(proposal.meta);
       counts.push(cnt);

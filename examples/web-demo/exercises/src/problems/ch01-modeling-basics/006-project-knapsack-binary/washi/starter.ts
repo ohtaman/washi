@@ -19,6 +19,6 @@ export async function solve(input: P006Input): Promise<P006Output> {
   // TODO:
   // 1. Add budget constraint: dot(input.costs, selected) <= input.budget
   // 2. Maximize dot(input.values, selected)
-  // 3. Await m.solve() and return { selected: selected.map((v) => Math.round(v.value!)), totalValue: m.objectiveValue! }
+  // 3. Await m.solve() and return { selected: selected.map((v) => v.value!), totalValue: m.objectiveValue! }
   throw new Error("Not implemented");
 }

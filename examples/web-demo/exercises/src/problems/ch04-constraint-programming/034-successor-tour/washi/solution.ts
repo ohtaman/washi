@@ -37,10 +37,8 @@ export async function solve(input: P034Input): Promise<P034Output> {
   // Minimize total tour distance using element indexing (at) on each node's distance row
   m.objective(minimize(sum(input.distances.map((row, i) => at(row, next[i])))));
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    next: next.map((v) => Math.round(v.value!) || 0),
-    totalDistance: Math.round(m.objectiveValue!) || 0,
+    next: next.map((v) => v.value!),
+    totalDistance: m.objectiveValue!,
   };
 }

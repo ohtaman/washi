@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   Model,
@@ -15,6 +17,8 @@ import {
 import { isProvablyIntegerExpr } from "../src/modeler/model.js";
 import "../src/modeler/solvers/glpk.js";
 import "../src/modeler/solvers/pumpkin.js";
+import { PROBLEMS } from "../examples/web-demo/exercises/src/problems/registry.js";
+import { runWashiExerciseCode } from "../examples/web-demo/exercises/src/runner/washi-runner.js";
 
 describe("Provably-integer objectiveValue normalization (Issue #408)", () => {
   describe("isProvablyIntegerExpr", () => {
@@ -545,6 +549,91 @@ describe("Provably-integer objectiveValue normalization (Issue #408)", () => {
       expect(m.objectiveValue).toBeNull();
       expect(checkEvents).toHaveLength(1);
       expect(checkEvents[0].objectiveValue).toBe(1e-7);
+    });
+  });
+
+  describe("Exercises alignment with WaSHI auto-normalization (Issue #408 Part 2)", () => {
+    const EXERCISES_ROOT = path.resolve(process.cwd(), "examples/web-demo/exercises");
+
+    it("produces exact integer outputs (no float noise, no -0) directly in representative WaSHI exercises", async () => {
+      const targetIds = ["003", "031", "092", "095"];
+
+      for (const id of targetIds) {
+        const prob = PROBLEMS.find((p) => p.meta.id === id);
+        expect(prob, `Missing exercise ${id}`).toBeDefined();
+        const run = await runWashiExerciseCode(
+          prob!.washiSolution,
+          prob!.cases.map((c) => structuredClone(c.input))
+        );
+        expect(run.ok, `${id} failed: ${run.error}`).toBe(true);
+        for (let i = 0; i < prob!.cases.length; i++) {
+          const out = run.outputs[i] as Record<string, unknown>;
+          const verdict = prob!.judge(prob!.cases[i].input, out, prob!.cases[i].expectedOptimal, "en");
+          expect(verdict.ok, `${id} case[${i}]: ${verdict.message}`).toBe(true);
+          expect(verdict.status).toBe("AC");
+
+          // Verify every numeric value in integer-only outputs is an exact safe integer and not -0
+          const checkExactInts = (val: unknown, label: string) => {
+            if (typeof val === "number") {
+              expect(Number.isInteger(val), `${label} should be integer, got ${val}`).toBe(true);
+              expect(Object.is(val, -0), `${label} should not be -0`).toBe(false);
+            } else if (Array.isArray(val)) {
+              val.forEach((v, idx) => checkExactInts(v, `${label}[${idx}]`));
+            }
+          };
+          for (const [k, v] of Object.entries(out)) {
+            if (k === "lpBound") continue; // LP relaxation bound is continuous
+            checkExactInts(v, `${id}.case[${i}].${k}`);
+          }
+        }
+      }
+    }, 30_000);
+
+    it("keeps exercises AGENTS.md, washi/{solution,starter}.ts, and EN/JA/ZH docs free of redundant Math.round() on Integer/Binary variables", async () => {
+      // 1. Exercises AGENTS.md accurately documents automatic normalization
+      const agentsMd = fs.readFileSync(path.join(EXERCISES_ROOT, "AGENTS.md"), "utf-8");
+      expect(agentsMd).not.toMatch(/normalize integer\/binary solutions cleanly with `Math\.round\(v\.value!\)`/);
+      expect(agentsMd).toMatch(/automatically normalizes/i);
+
+      // 2. Only continuous variables known to be integral by structure (McCormick pairProducts) may use Math.round in washi/*.ts
+      const allowedContinuousRounding = new Set(["026", "030"]);
+
+      const redundantWashiFiles: string[] = [];
+      for (const prob of PROBLEMS) {
+        const files: Array<{ label: string; src: string }> = [
+          { label: `${prob.meta.id}/washi/solution.ts`, src: prob.washiSolution },
+          { label: `${prob.meta.id}/washi/starter.ts`, src: prob.washiStarter },
+        ];
+        for (const { label, src } of files) {
+          const lines = src.split("\n").filter((l) => l.includes("Math.round"));
+          if (lines.length === 0) continue;
+          if (allowedContinuousRounding.has(prob.meta.id) && label.endsWith("solution.ts")) {
+            // Only pairProducts (Continuous [0, 1]) should use Math.round
+            const bad = lines.filter((l) => !l.includes("pairProducts"));
+            if (bad.length > 0) redundantWashiFiles.push(`${label}: ${bad.join(" | ")}`);
+          } else {
+            redundantWashiFiles.push(`${label}: ${lines.join(" | ")}`);
+          }
+        }
+      }
+      expect(redundantWashiFiles, "Redundant Math.round() found in WaSHI exercise code").toEqual([]);
+
+      // 3. No exercise markdown/editorial instructs Math.round() on WaSHI Integer/Binary vars
+      const redundantDocs: string[] = [];
+      for (const prob of PROBLEMS) {
+        if (prob.meta.id === "051") continue; // Explains continuous TU flow needs no Math.round
+        for (const locale of ["en", "ja", "zh"] as const) {
+          const problemMd = await prob.loadMarkdown(locale);
+          if (problemMd.includes("Math.round")) {
+            redundantDocs.push(`${prob.meta.id}/locales/${locale}.md`);
+          }
+          const editorialMd = prob.loadEditorial ? await prob.loadEditorial(locale) : "";
+          if (editorialMd.includes("Math.round")) {
+            redundantDocs.push(`${prob.meta.id}/editorial/locales/${locale}.md`);
+          }
+        }
+      }
+      expect(redundantDocs, "Redundant Math.round() found in exercise docs/editorials").toEqual([]);
     });
   });
 });

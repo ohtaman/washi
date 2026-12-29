@@ -62,12 +62,12 @@ export async function solve(input: P079Input): Promise<P079Output> {
   model.objective(maximize(expr`${totalScore} - ${totalOvertimeCost}`));
   await model.solve();
 
-  // Extract assigned (venue, slot) per match (-1 if unscheduled), rounding binary flags for tolerance safety
+  // Extract assigned (venue, slot) per match (-1 if unscheduled)
   const assignedVenue = new Array<number>(M).fill(-1);
   const assignedSlot = new Array<number>(M).fill(-1);
   for (let m = 0; m < M; m++) {
     for (let v = 0; v < V; v++) {
-      const s = x[m][v].findIndex((varRef) => Math.round(varRef.value!) === 1);
+      const s = x[m][v].findIndex((varRef) => varRef.value! === 1);
       if (s !== -1) {
         assignedVenue[m] = v;
         assignedSlot[m] = s;

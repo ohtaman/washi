@@ -50,10 +50,8 @@ export async function solve(input: P019Input): Promise<P019Output> {
   );
   m.objective(minimize(totalCostExpr));
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    tierSelected: tierSelected.map((row) => row.map((v) => Math.round(v.value!) || 0)),
+    tierSelected: tierSelected.map((row) => row.map((v) => v.value!)),
     tierQuantities: tierQuantities.map((row) => row.map((v) => v.value!)),
     totalCost: m.objectiveValue!,
   };

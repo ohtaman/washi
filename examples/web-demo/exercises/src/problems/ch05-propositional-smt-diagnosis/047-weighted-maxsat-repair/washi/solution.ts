@@ -79,17 +79,17 @@ export async function solve(input: P047Input): Promise<P047Output> {
 
   await m.solve({ solver: "z3" });
 
-  // Extract repaired truth assignment and round binary indicators to identify violated rules
+  // Extract repaired truth assignment and identify violated rules
   const assignment: Record<string, boolean> = {};
   for (const name of input.vars) {
     assignment[name] = Boolean(bools[name].value);
   }
   const violatedRules = input.softRules
-    .filter((_, k) => Math.round(violated[k].value!) === 1)
+    .filter((_, k) => violated[k].value! === 1)
     .map((s) => s.id)
     .sort();
   const totalPenalty = input.softRules.reduce(
-    (acc, s, k) => acc + (Math.round(violated[k].value!) === 1 ? s.weight : 0),
+    (acc, s, k) => acc + (violated[k].value! === 1 ? s.weight : 0),
     0
   );
 

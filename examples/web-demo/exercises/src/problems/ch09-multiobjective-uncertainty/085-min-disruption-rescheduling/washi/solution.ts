@@ -58,9 +58,7 @@ export async function solve(input: P085Input): Promise<P085Output> {
   // Minimize weighted schedule disruption plus assignment cost
   m.objective(minimize(expr`${input.disruptionWeight} * ${hammingExpr} + ${assignCostExpr}`));
   await m.solve();
-
-  // Round binary values to clean 0/1 integers before computing exact Hamming distance
-  const schedule = x.map((row) => row.map((v) => Math.round(v.value!) || 0));
+  const schedule = x.map((row) => row.map((v) => v.value!));
   const hammingDistance = schedule.reduce(
     (acc, row, i) =>
       acc + row.reduce((s, bit, t) => s + (bit !== input.baseline[i][t] ? 1 : 0), 0),

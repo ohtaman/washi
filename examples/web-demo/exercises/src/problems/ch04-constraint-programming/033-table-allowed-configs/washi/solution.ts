@@ -50,10 +50,8 @@ export async function solve(input: P033Input): Promise<P033Output> {
     minimize(sum(input.componentCosts.map((costs, c) => at(costs, choices[c]))))
   );
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    choices: choices.map((v) => Math.round(v.value!) || 0),
-    totalCost: Math.round(m.objectiveValue!) || 0,
+    choices: choices.map((v) => v.value!),
+    totalCost: m.objectiveValue!,
   };
 }

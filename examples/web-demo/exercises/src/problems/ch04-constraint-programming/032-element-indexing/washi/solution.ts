@@ -26,10 +26,8 @@ export async function solve(input: P032Input): Promise<P032Output> {
   // Minimize total assignment cost via element constraint (at) on each task's cost row
   m.objective(minimize(sum(input.costs.map((row, i) => at(row, assignment[i])))));
   await m.solve({ solver: "pumpkin" });
-
-  // Round solver output to clean integers and normalize -0 to 0
   return {
-    assignment: assignment.map((v) => Math.round(v.value!) || 0),
-    totalCost: Math.round(m.objectiveValue!) || 0,
+    assignment: assignment.map((v) => v.value!),
+    totalCost: m.objectiveValue!,
   };
 }

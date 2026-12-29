@@ -34,11 +34,9 @@ export async function solve(input: P017Input): Promise<P017Output> {
   // Objective: maximize total covered demand.
   m.objective(maximize(expr`dot(${input.demands}, ${covered})`));
   await m.solve();
-
-  // Round binary indicators to eliminate solver tolerance noise and normalize -0 to 0.
   return {
-    open: open.map((v) => Math.round(v.value!) || 0),
-    covered: covered.map((v) => Math.round(v.value!) || 0),
+    open: open.map((v) => v.value!),
+    covered: covered.map((v) => v.value!),
     totalCoveredDemand: m.objectiveValue!,
   };
 }

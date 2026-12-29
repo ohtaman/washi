@@ -87,11 +87,11 @@ export async function solve(input: P057Input): Promise<P057Output> {
   // Reconstruct each group's itinerary starting and ending at gate 0
   const itineraries: number[][] = [];
   for (let j = 1; j < n; j++) {
-    if (Math.round(x[0][j]!.value!) === 1) {
+    if (x[0][j]!.value! === 1) {
       const route = [0, j];
       let cur = j;
       while (cur !== 0) {
-        const nxt = x[cur].findIndex((v) => v !== null && Math.round(v.value!) === 1);
+        const nxt = x[cur].findIndex((v) => v !== null && v.value! === 1);
         route.push(nxt);
         cur = nxt;
       }

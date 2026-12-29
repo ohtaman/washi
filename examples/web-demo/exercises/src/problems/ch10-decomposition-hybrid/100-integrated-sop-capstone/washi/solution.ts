@@ -199,7 +199,7 @@ export async function solve(input: P100Input): Promise<P100Output> {
 
   return {
     droppedPolicies: input.softRules.filter((r) => droppedSet.has(r.id)).map((r) => r.id),
-    activeAssignments: y.map((v) => Math.round(v.value ?? 0) || 0),
+    activeAssignments: y.map((v) => v.value ?? 0),
     quantities: q.map((v) => Math.max(0, v.value ?? 0)),
     totalCost: mip.objectiveValue,
   };

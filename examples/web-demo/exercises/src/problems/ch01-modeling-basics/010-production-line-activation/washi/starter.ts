@@ -25,6 +25,6 @@ export async function solve(input: P010Input): Promise<P010Output> {
   // 1. Link capacity to line activation for each i: quantities[i] - capacities[i] * open[i] <= 0
   // 2. Add shared raw material constraint: dot(input.materialUsages, quantities) <= input.materialCap
   // 3. Maximize net profit dot(input.margins, quantities) - dot(input.fixedCosts, open), solve,
-  //    and return { open: open.map((v) => Math.round(v.value!)), quantities: quantities.map((v) => v.value!), netProfit: m.objectiveValue! }
+  //    and return { open: open.map((v) => v.value!), quantities: quantities.map((v) => v.value!), netProfit: m.objectiveValue! }
   throw new Error("Not implemented");
 }

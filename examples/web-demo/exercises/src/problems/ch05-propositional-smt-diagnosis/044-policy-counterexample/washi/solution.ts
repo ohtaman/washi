@@ -87,13 +87,13 @@ export async function solve(input: P044Input): Promise<P044Output> {
     return { hasViolation: false, counterexample: null };
   }
 
-  // Extract counterexample state, rounding integer values and normalizing -0 to 0
+  // Extract counterexample state
   const counterexample: Record<string, boolean | number> = {};
   for (const name of input.boolVars) {
     counterexample[name] = Boolean(bools[name].value);
   }
   for (const spec of input.intVars) {
-    counterexample[spec.name] = Math.round(ints[spec.name].value!) || 0;
+    counterexample[spec.name] = ints[spec.name].value!;
   }
 
   return { hasViolation: true, counterexample };

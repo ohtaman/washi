@@ -32,7 +32,7 @@ for (const [k, eps] of input.epsilons.entries()) {
   m.constraint(expr`dot(${input.emissions}, ${x}) <= ${eps}`);
   m.objective(maximize(expr`dot(${input.profits}, ${x})`));
   await m.solve();
-  selections.push(x.map((v) => Math.round(v.value!) || 0));
+  selections.push(x.map((v) => v.value!));
   frontierProfits.push(m.objectiveValue!);
 }
 ```
