@@ -170,7 +170,7 @@ async function runSnippetAndCaptureLogs(code: string): Promise<string[]> {
 function extractOptionKeysFromMarkdownTable(mdRelPath: string): string[] {
   const content = fs.readFileSync(path.resolve(REPO_ROOT, mdRelPath), "utf8");
   const tableMatch = content.match(
-    /\|\s*(?:Option|オプション|选项)\s*\|[\s\S]*?\n\|[\s:|-]+\|\n((?:\|[^\n]+\n)+)/
+    /\|\s*(?:Option|\u30aa\u30d7\u30b7\u30e7\u30f3|\u9009\u9879)\s*\|[\s\S]*?\n\|[\s:|-]+\|\n((?:\|[^\n]+\n)+)/
   );
   if (!tableMatch) return [];
   const rows = tableMatch[1].trim().split("\n");
